@@ -51,6 +51,13 @@ void main() {
       );
       expect(a3, equals('Alan Walker'));
       expect(t3, equals('Faded'));
+
+      final (t4, a4) = LrclibService.parseArtistAndTitle(
+        'David Kushner - Daylight (Official Music Video)',
+        'DavidKushnerVEVO',
+      );
+      expect(a4, equals('David Kushner'));
+      expect(t4, equals('Daylight'));
     });
 
     test('parseArtistAndTitle preserves existing explicit artist if valid', () {

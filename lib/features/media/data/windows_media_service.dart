@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:palette_generator_master/palette_generator_master.dart';
 
 import '../domain/media_state.dart';
+import '../../lyrics/data/lrclib_service.dart';
 import 'artwork_fallback_service.dart';
 import 'media_service.dart';
 
@@ -88,14 +89,27 @@ class WindowsMediaService implements MediaService {
 
   void _applyMap(Map<Object?, Object?> map) {
     final bool rawHasMedia = map['hasMedia'] as bool? ?? false;
-    final String title = map['title'] as String? ?? '';
-    final String artist = map['artist'] as String? ?? '';
+    final String rawTitle = map['title'] as String? ?? '';
+    final String rawArtist = map['artist'] as String? ?? '';
     final String album = map['album'] as String? ?? '';
     final bool isPlaying = map['isPlaying'] as bool? ?? false;
     final int durationMs = (map['durationMs'] as num?)?.toInt() ?? 0;
     final int positionMs = (map['positionMs'] as num?)?.toInt() ?? 0;
     final String sourceApp = map['sourceApp'] as String? ?? '';
     final int hash = (map['artworkHash'] as num?)?.toInt() ?? 0;
+
+    final (parsedTrack, parsedArtist) =
+        LrclibService.parseArtistAndTitle(rawTitle, rawArtist);
+    final String title = parsedTrack.isNotEmpty ? parsedTrack : rawTitle;
+    final String artist = parsedArtist.isNotEmpty ? parsedArtist : rawArtist;
+
+    final lowerSource = sourceApp.toLowerCase();
+    final bool isBrowser = lowerSource.contains('brave') ||
+        lowerSource.contains('chrome') ||
+        lowerSource.contains('edge') ||
+        lowerSource.contains('firefox') ||
+        lowerSource.contains('opera') ||
+        lowerSource.contains('browser');
 
     Uint8List? incoming;
     final rawBytes = map['artworkBytes'];
@@ -151,7 +165,8 @@ class WindowsMediaService implements MediaService {
 
     if (needsPalette && bytes != null) {
       _extractPalette(hash, bytes);
-    } else if (hasMedia && title.isNotEmpty && (bytes == null || bytes.length <= 4096)) {
+    }
+    if (hasMedia && title.isNotEmpty && (bytes == null || isBrowser || bytes.length <= 4096)) {
       _triggerArtworkFallback(title, artist);
     }
   }

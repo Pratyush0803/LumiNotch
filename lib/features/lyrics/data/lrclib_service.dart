@@ -77,18 +77,33 @@ class LrclibService {
 
   /// Parses artist and track name when artist is missing or when YouTube sends "Artist - Track"
   static (String track, String artist) parseArtistAndTitle(String rawTrack, String rawArtist) {
-    var effectiveArtist = rawArtist.replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '').trim();
+    var effectiveArtist = rawArtist
+        .replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
+        .replaceAll(RegExp(r'VEVO$', caseSensitive: false), '')
+        .trim();
     var effectiveTrack = cleanTrackTitle(rawTrack);
 
-    // If artist is empty or generic, try splitting "Artist - Track" from the title
-    if (effectiveArtist.isEmpty || effectiveArtist.toLowerCase() == 'youtube') {
-      const separators = [' - ', ' – ', ' — ', ' : '];
-      for (final sep in separators) {
-        if (effectiveTrack.contains(sep)) {
-          final parts = effectiveTrack.split(sep);
-          if (parts.length >= 2 && parts[0].trim().isNotEmpty && parts[1].trim().isNotEmpty) {
-            effectiveArtist = parts[0].trim();
-            effectiveTrack = cleanTrackTitle(parts.sublist(1).join(sep).trim());
+    const separators = [' - ', ' – ', ' — ', ' : '];
+    for (final sep in separators) {
+      if (effectiveTrack.contains(sep)) {
+        final parts = effectiveTrack.split(sep);
+        if (parts.length >= 2 && parts[0].trim().isNotEmpty && parts[1].trim().isNotEmpty) {
+          final candidateArtist = parts[0].trim();
+          final candidateTrack = cleanTrackTitle(parts.sublist(1).join(sep).trim());
+
+          final normCandidate = candidateArtist.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+          final normEffective = effectiveArtist.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
+
+          if (effectiveArtist.isEmpty ||
+              effectiveArtist.toLowerCase() == 'youtube' ||
+              rawArtist.toLowerCase().contains('vevo') ||
+              rawArtist.toLowerCase().contains('official') ||
+              rawArtist.toLowerCase().contains('records') ||
+              rawArtist.toLowerCase().contains('channel') ||
+              normEffective.contains(normCandidate) ||
+              normCandidate.contains(normEffective)) {
+            effectiveArtist = candidateArtist;
+            effectiveTrack = candidateTrack;
             break;
           }
         }

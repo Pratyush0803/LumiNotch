@@ -1,0 +1,44 @@
+name: notchnook
+description: "A macOS-style dynamic notch for your desktop."
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  window_manager: ^0.4.3
+  screen_retriever: ^0.2.0
+  tray_manager: ^0.2.4
+  cupertino_icons: ^1.0.8
+  palette_generator: ^0.3.3+7
+  http: ^1.2.2
+  shared_preferences: ^2.3.3
+  launch_at_startup: ^0.5.1
+  ffi: ^2.1.3
+  win32: ^5.15.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.0
+
+flutter_launcher_icons:
+  image_path: "assets/branding/png/notchnook_icon_1024.png"
+  windows:
+    generate: true
+    icon_size: 256
+  macos:
+    generate: true
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/branding/tray/
+    - assets/branding/desktop/app_icon.ico
+    - assets/branding/png/notchnook_icon_256.png

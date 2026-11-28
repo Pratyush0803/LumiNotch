@@ -1,0 +1,1057 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:screen_retriever/screen_retriever.dart';
+import '../../../core/constants/app_constants.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/window/tray_service.dart';
+import '../../../core/window/window_service.dart';
+import '../../floating_lyrics/presentation/floating_lyrics_overlay.dart';
+import '../../floating_lyrics/state/floating_lyrics_notifier.dart';
+import '../../lyrics/state/lyrics_notifier.dart';
+import '../../media/domain/media_state.dart';
+import '../../media/presentation/audio_visualizer.dart';
+import '../../media/presentation/media_compact_view.dart';
+import '../../media/presentation/media_expanded_view.dart';
+import '../../media/state/media_notifier.dart';
+import '../../media/presentation/music_banner.dart';
+import '../../modules/impl/battery_module.dart';
+import '../../settings/domain/app_settings.dart';
+import '../../settings/presentation/settings_panel.dart';
+import '../../settings/state/settings_notifier.dart';
+import '../../widgets/clock/clock_notifier.dart';
+import '../state/notch_state.dart';
+import 'closed_notch_view.dart';
+import 'notch_center_banner.dart';
+import 'smooth_notch_painter.dart';
+import 'spring_curve.dart';
+
+class NotchShell extends ConsumerStatefulWidget {
+  const NotchShell({super.key});
+
+  @override
+  ConsumerState<NotchShell> createState() => _NotchShellState();
+}
+
+class _NotchShellState extends ConsumerState<NotchShell>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _animationController;
+  late final Animation<double> _animation;
+
+  Size _startSize = NotchDimensions.idleSize;
+  Size _targetSize = NotchDimensions.idleSize;
+
+  Radius _startRadius = NotchDimensions.idleBottomRadius;
+  Radius _targetRadius = NotchDimensions.idleBottomRadius;
+
+  Timer? _collapseTimer;
+  Timer? _trackChangeTakeoverTimer;
+  Timer? _batteryHudTimer;
+  String _lastTrackKey = '';
+
+  bool _isHovered = false;
+  bool _paused = false;
+  bool _showBatteryHud = false;
+  bool _isExitingFloatingLyrics = false;
+  bool _isMinimalNotchHovered = false;
+  bool _showSettingsDialog = false;
+
+  /// Remembers the previous mode so double-clicking restores the exact expanded state.
+  NotchMode? _lastExpandedMode;
+
+  /// Incremented for every transition; lets an in-flight transition notice
+  /// that a newer one superseded it.
+  int _transitionSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _animationController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
+
+    _animation = CurvedAnimation(
+      parent: _animationController,
+      curve: const NotchSpringCurve(),
+    );
+
+    TrayService.instance.onOpenSettings = _openSettings;
+    TrayService.instance.onTogglePause = _togglePause;
+    TrayService.instance.onToggleFloatingLyrics = _toggleFloatingLyrics;
+
+    WindowService.instance.onFloatingPositionChanged = (newPos) {
+      ref.read(floatingLyricsProvider.notifier).updatePosition(newPos);
+    };
+
+    // Create the lyrics provider up front so lyrics are fetched as soon as a
+    // track starts, not only when the Lyrics tab is first opened.
+    ref.read(lyricsProvider);
+  }
+
+  @override
+  void dispose() {
+    TrayService.instance.onOpenSettings = null;
+    TrayService.instance.onTogglePause = null;
+    TrayService.instance.onToggleFloatingLyrics = null;
+    WindowService.instance.onFloatingPositionChanged = null;
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+    _batteryHudTimer?.cancel();
+    _animationController.dispose();
+    super.dispose();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sizing & Mode helpers
+  // ---------------------------------------------------------------------------
+
+  bool _hasClosedContent(AppSettings settings) {
+    return settings.closedLeft != ClosedSlotType.nothing ||
+        settings.closedRight != ClosedSlotType.nothing;
+  }
+
+  Size _sizeForMode(NotchMode mode, AppSettings settings) {
+    return NotchDimensions.sizeFor(
+      mode,
+      scale: settings.scaleFactor,
+      hasClosedContent: _hasClosedContent(settings),
+    );
+  }
+
+  Radius _radiusForMode(NotchMode mode, AppSettings settings) {
+    return NotchDimensions.radiusFor(
+      mode,
+      scale: settings.scaleFactor,
+      hasClosedContent: _hasClosedContent(settings),
+    );
+  }
+
+  Size _windowSizeForMode(NotchMode mode, AppSettings settings) {
+    final body = _sizeForMode(mode, settings);
+    final wing = (mode == NotchMode.hidden
+            ? NotchDimensions.sliverTopWingRadius
+            : NotchDimensions.topWingRadiusValue) *
+        settings.scaleFactor;
+    return Size(body.width + wing * 2, body.height);
+  }
+
+  /// Where the notch rests when nothing is hovered: closed notch.
+  NotchMode _restingMode() => NotchMode.idle;
+
+  /// Where the notch goes after closing Settings.
+  NotchMode _afterPanelMode() => NotchMode.idle;
+
+  Size _currentAnimatedSize() {
+    final t = _animation.value;
+    return Size(
+      _startSize.width + (_targetSize.width - _startSize.width) * t,
+      _startSize.height + (_targetSize.height - _startSize.height) * t,
+    );
+  }
+
+  Radius _currentAnimatedRadius() {
+    final t = _animation.value;
+    return Radius.circular(
+      _startRadius.x + (_targetRadius.x - _startRadius.x) * t,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Transitions
+  // ---------------------------------------------------------------------------
+
+  Future<void> _transitionTo(NotchMode newMode) async {
+    if (_paused || !mounted) return;
+
+    final settings = ref.read(settingsProvider);
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == newMode && !_animationController.isAnimating) return;
+
+    final seq = ++_transitionSeq;
+
+    // Start from wherever the previous animation currently is.
+    final startSize = _currentAnimatedSize();
+    final startRadius = _currentAnimatedRadius();
+
+    final hasContent = _hasClosedContent(settings);
+    ref.read(notchProvider.notifier).setMode(
+          newMode,
+          scale: settings.scaleFactor,
+          hasClosedContent: hasContent,
+        );
+
+    final targetSize = _sizeForMode(newMode, settings);
+    final targetWindowSize = _windowSizeForMode(newMode, settings);
+    final targetRadius = _radiusForMode(newMode, settings);
+
+    _startSize = startSize;
+    _startRadius = startRadius;
+    _targetSize = targetSize;
+    _targetRadius = targetRadius;
+
+    // Setting the value stops any running animation and rewinds to the start
+    // pose, so the container doesn't jump while the window is being resized.
+    _animationController.value = 0.0;
+
+    final grows = targetSize.width >= startSize.width &&
+        targetSize.height >= startSize.height;
+
+    // Growing: enlarge the native window first, so the animation is never
+    // clipped by a window that is still too small.
+    if (grows) {
+      await WindowService.instance.updateSize(targetWindowSize);
+      if (!mounted || seq != _transitionSeq) return;
+    }
+
+    try {
+      await _animationController.forward(from: 0.0).orCancel;
+    } on TickerCanceled {
+      return; // A newer transition took over.
+    }
+    if (!mounted || seq != _transitionSeq) return;
+
+    // Shrinking: only now is it safe to make the native window smaller.
+    if (!grows) {
+      await WindowService.instance.updateSize(targetWindowSize);
+    }
+  }
+
+  void _onScaleChanged() {
+    if (!mounted) return;
+    final mode = ref.read(notchProvider).mode;
+    final settings = ref.read(settingsProvider);
+    final targetSize = _sizeForMode(mode, settings);
+    final targetWindowSize = _windowSizeForMode(mode, settings);
+    final targetRadius = _radiusForMode(mode, settings);
+
+    _startSize = targetSize;
+    _targetSize = targetSize;
+    _startRadius = targetRadius;
+    _targetRadius = targetRadius;
+    _animationController.value = 1.0;
+
+    WindowService.instance.updateSize(targetWindowSize);
+    ref.read(notchProvider.notifier).setMode(
+          mode,
+          scale: settings.scaleFactor,
+          hasClosedContent: _hasClosedContent(settings),
+        );
+    setState(() {});
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tray actions
+  // ---------------------------------------------------------------------------
+
+  Future<void> _openSettings() async {
+    if (!mounted) return;
+    if (_paused) {
+      await _togglePause();
+    }
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+    _batteryHudTimer?.cancel();
+
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.expandedMedia) {
+      _lastExpandedMode = currentMode;
+    }
+
+    await WindowService.instance.enterModalMode();
+    if (mounted) {
+      setState(() => _showSettingsDialog = true);
+    }
+  }
+
+  Future<void> _closeSettings() async {
+    if (!mounted) return;
+    setState(() => _showSettingsDialog = false);
+
+    final settings = ref.read(settingsProvider);
+    final targetMode = _lastExpandedMode ?? _restingMode();
+    final windowSize = _windowSizeForMode(targetMode, settings);
+
+    await WindowService.instance.exitModalMode(windowSize);
+    if (mounted) {
+      _transitionTo(targetMode);
+    }
+  }
+
+  Future<void> _enterFloatingLyrics() async {
+    if (!mounted) return;
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+    _batteryHudTimer?.cancel();
+
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.expandedMedia ||
+        currentMode == NotchMode.largePanel) {
+      _lastExpandedMode = currentMode;
+    }
+
+    final floatingNotifier = ref.read(floatingLyricsProvider.notifier);
+    final floatingState = ref.read(floatingLyricsProvider);
+
+    const floatingSize = Size(740.0, 115.0);
+    var pos = floatingState.position;
+    double displayWidth = 1920.0;
+
+    try {
+      final display = await ScreenRetriever.instance.getPrimaryDisplay();
+      displayWidth = display.size.width;
+      if (pos == const Offset(100, 100)) {
+        final defaultX = (display.size.width - floatingSize.width) / 2.0;
+        final defaultY = display.size.height * 0.72;
+        pos = Offset(defaultX, defaultY);
+        floatingNotifier.updatePosition(pos);
+      }
+    } catch (_) {}
+
+    final settings = ref.read(settingsProvider);
+    final scale = settings.scaleFactor;
+    final sliverBody = NotchDimensions.sliverWidth * scale;
+    final sliverWing = NotchDimensions.sliverTopWingRadius * scale;
+    final sliverTotalWidth = sliverBody + sliverWing * 2;
+    final notchX = (displayWidth - sliverTotalWidth) / 2.0;
+
+    final notchBounds = Rect.fromLTWH(
+      notchX - 16.0,
+      0,
+      sliverTotalWidth + 32.0,
+      36.0 * scale,
+    );
+    final lyricsBounds =
+        Rect.fromLTWH(pos.dx, pos.dy, floatingSize.width, floatingSize.height);
+
+    _transitionSeq++;
+    _animationController.stop();
+
+    await WindowService.instance.enterFloatingLyrics(
+      notchBounds: notchBounds,
+      lyricsBounds: lyricsBounds,
+      isLocked: floatingState.isLocked,
+    );
+    floatingNotifier.show(initialPosition: pos);
+  }
+
+  /// Exits Floating Lyrics Mode:
+  /// - Removes Floating Lyrics overlay.
+  /// - Transitions directly to Standard Closed Notch (220 × 36 px resting idle).
+  /// - Does not transition to Expanded Media Nook or Compact Activity HUD.
+  Future<void> _exitFloatingLyrics() async {
+    if (!mounted || _isExitingFloatingLyrics) return;
+    _isExitingFloatingLyrics = true;
+    _isMinimalNotchHovered = false;
+    try {
+      _transitionSeq++;
+      _collapseTimer?.cancel();
+      _trackChangeTakeoverTimer?.cancel();
+      _batteryHudTimer?.cancel();
+
+      ref.read(floatingLyricsProvider.notifier).hide();
+
+      final settings = ref.read(settingsProvider);
+      final targetMode = _restingMode(); // Standard Closed Notch
+      final targetSize = _sizeForMode(targetMode, settings);
+      final targetRadius = _radiusForMode(targetMode, settings);
+      final targetWindowSize = _windowSizeForMode(targetMode, settings);
+
+      _startSize = targetSize;
+      _targetSize = targetSize;
+      _startRadius = targetRadius;
+      _targetRadius = targetRadius;
+      _animationController.value = 1.0;
+
+      ref.read(notchProvider.notifier).setMode(
+            targetMode,
+            scale: settings.scaleFactor,
+            hasClosedContent: _hasClosedContent(settings),
+          );
+
+      await WindowService.instance.exitFloatingLyrics(targetWindowSize);
+      if (mounted) setState(() {});
+    } finally {
+      _isExitingFloatingLyrics = false;
+    }
+  }
+
+  void _toggleFloatingLyrics() {
+    if (ref.read(floatingLyricsProvider).isVisible) {
+      _exitFloatingLyrics();
+    } else {
+      _enterFloatingLyrics();
+    }
+  }
+
+  Future<void> _togglePause() async {
+    if (!mounted) return;
+
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+    _batteryHudTimer?.cancel();
+
+    final settings = ref.read(settingsProvider);
+
+    if (!_paused) {
+      // Snap back to the idle pose, then hide the window.
+      _transitionSeq++;
+      _animationController.value = 0.0;
+      final idleSize = _sizeForMode(NotchMode.idle, settings);
+      final idleWindowSize = _windowSizeForMode(NotchMode.idle, settings);
+      final idleRadius = _radiusForMode(NotchMode.idle, settings);
+      _startSize = idleSize;
+      _targetSize = idleSize;
+      _startRadius = idleRadius;
+      _targetRadius = idleRadius;
+      ref.read(notchProvider.notifier).setMode(
+            NotchMode.idle,
+            scale: settings.scaleFactor,
+            hasClosedContent: _hasClosedContent(settings),
+          );
+      setState(() {
+        _paused = true;
+        _showBatteryHud = false;
+      });
+      ref.read(clockProvider.notifier).pause();
+      TrayService.instance.setPaused(true);
+      await WindowService.instance.updateSize(idleWindowSize);
+      await WindowService.instance.setVisible(false);
+    } else {
+      setState(() => _paused = false);
+      ref.read(clockProvider.notifier).resume();
+      TrayService.instance.setPaused(false);
+      await WindowService.instance.setVisible(true);
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pointer handling
+  // ---------------------------------------------------------------------------
+
+  void _onMouseEnter() {
+    _isHovered = true;
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+    if (_paused) return;
+
+    if (_showBatteryHud) {
+      _batteryHudTimer?.cancel();
+      setState(() => _showBatteryHud = false);
+    }
+
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.hidden) return; // Do not expand thin sliver on hover (double-tap restores)
+    if (currentMode == NotchMode.largePanel) return; // In settings
+    if (currentMode == NotchMode.expandedMedia) return; // Already expanded
+
+    final settings = ref.read(settingsProvider);
+    if (!settings.triggerOnHover) return; // Click-only mode
+
+    final media = ref.read(mediaProvider);
+    if (media.hasMedia && media.isPlaying) {
+      // Hover peek: widens and shows current lyric (Image 1 #2)
+      _transitionTo(NotchMode.hoverPeek);
+    } else {
+      _transitionTo(media.hasMedia ? NotchMode.expandedMedia : NotchMode.compact);
+    }
+  }
+
+  void _onMouseExit() {
+    _isHovered = false;
+    _collapseTimer?.cancel();
+    _trackChangeTakeoverTimer?.cancel();
+
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.hidden) return;
+    if (currentMode == NotchMode.largePanel) return; // Keep settings open
+
+    if (currentMode == NotchMode.hoverPeek) {
+      _transitionTo(_restingMode());
+      return;
+    }
+
+    final delay = Duration(
+      milliseconds: ref.read(settingsProvider).autoCollapseDelayMs,
+    );
+
+    _collapseTimer = Timer(delay, () {
+      if (!_isHovered && mounted) {
+        _transitionTo(_restingMode());
+      }
+    });
+  }
+
+  /// Single-tap expands to full expanded nook.
+  void _onNotchTap() {
+    if (_paused) return;
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.hidden) return; // Double-tap brings back the sliver
+
+    if (currentMode == NotchMode.idle ||
+        currentMode == NotchMode.compact ||
+        currentMode == NotchMode.hoverPeek) {
+      final target = _lastExpandedMode ?? NotchMode.expandedMedia;
+      _transitionTo(target);
+    }
+  }
+
+  /// Double-click behaviour:
+  /// - When Floating Lyrics are active: closes Floating Lyrics and restores closed notch.
+  /// - When Hidden (thin sliver): restores back to resting closed notch (Image 2 #3).
+  /// - When Notch is displayed (idle, hoverPeek, or expanded): hides it into the thin sliver (Image 1 #1, Image 2 #3, Image 3 #4).
+  void _onNotchDoubleTap() {
+    if (_paused) return;
+
+    if (ref.read(floatingLyricsProvider).isVisible) {
+      _exitFloatingLyrics();
+      return;
+    }
+
+    final currentMode = ref.read(notchProvider).mode;
+    if (currentMode == NotchMode.hidden) {
+      // Restore from thin sliver to resting closed notch (Image 2 #3)
+      _transitionTo(_restingMode());
+      return;
+    }
+
+    final settings = ref.read(settingsProvider);
+    if (settings.doubleTapToHide) {
+      // Double tap hides notch into thin sliver at top edge (Image 1 #1, Image 2 #3, Image 3 #4)
+      _lastExpandedMode = (currentMode == NotchMode.expandedMedia ||
+              currentMode == NotchMode.largePanel)
+          ? currentMode
+          : null;
+      _collapseTimer?.cancel();
+      _transitionTo(NotchMode.hidden);
+    } else {
+      final isExpanded = currentMode == NotchMode.expandedMedia ||
+          currentMode == NotchMode.largePanel;
+      if (isExpanded) {
+        _lastExpandedMode = currentMode;
+        _collapseTimer?.cancel();
+        _transitionTo(_restingMode());
+      } else {
+        final target = _lastExpandedMode ?? NotchMode.expandedMedia;
+        _transitionTo(target);
+      }
+    }
+  }
+
+  void _onNotchSecondaryTap() {
+    if (_paused) return;
+    if (_showSettingsDialog) {
+      _closeSettings();
+    } else {
+      _openSettings();
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Reactions to state changes
+  // ---------------------------------------------------------------------------
+
+  void _onMediaChanged(MediaState? previous, MediaState next) {
+    if (!next.hasMedia || next.title.isEmpty) {
+      _lastTrackKey = '';
+      return;
+    }
+
+    final key = '${next.artist}\u001f${next.title}';
+    if (key == _lastTrackKey) return;
+    _lastTrackKey = key;
+
+    // When the track changes, keep the notch collapsed in resting mode as requested,
+    // rather than abruptly expanding to the full 680x280 panel and then collapsing.
+    // The closed notch updates artwork, title, and visualizer seamlessly in-place.
+  }
+
+  void _onBatteryChanged(BatteryState? previous, BatteryState next) {
+    if (previous == null || !previous.initialized || !next.initialized) return;
+    if (!next.hasBattery) return;
+    if (next.alert != BatteryAlert.none || previous.isCharging != next.isCharging) {
+      _showBatteryHudBriefly();
+    }
+  }
+
+  void _showBatteryHudBriefly() {
+    if (_paused || _isHovered) return;
+    if (!ref.read(settingsProvider).batteryEnabled) return;
+    if (ref.read(notchProvider).mode == NotchMode.largePanel) return;
+
+    _trackChangeTakeoverTimer?.cancel();
+    setState(() => _showBatteryHud = true);
+    _transitionTo(NotchMode.compact);
+
+    _batteryHudTimer?.cancel();
+    _batteryHudTimer = Timer(const Duration(milliseconds: 2500), () {
+      if (!mounted) return;
+      setState(() => _showBatteryHud = false);
+      if (!_isHovered &&
+          ref.read(notchProvider).mode != NotchMode.largePanel) {
+        _transitionTo(_restingMode());
+      }
+    });
+  }
+
+  Color _resolveAccent(MediaState media, String mode) {
+    return AppColors.resolveAccent(
+      dominantColor: media.dominantColor,
+      accentMode: mode,
+    );
+  }
+
+  void _syncFloatingLyricsHitTest({required bool isLocked}) {
+    final settings = ref.read(settingsProvider);
+    final scale = settings.scaleFactor;
+    final sliverBody = NotchDimensions.sliverWidth * scale;
+    final sliverWing = NotchDimensions.sliverTopWingRadius * scale;
+    final sliverTotalWidth = sliverBody + sliverWing * 2;
+    const sliverHeight = 36.0;
+
+    double displayWidth = 1920.0;
+    try {
+      displayWidth = MediaQuery.of(context).size.width;
+    } catch (_) {}
+
+    final notchX = (displayWidth - sliverTotalWidth) / 2.0;
+    final notchBounds = Rect.fromLTWH(
+      notchX - 16.0,
+      0,
+      sliverTotalWidth + 32.0,
+      sliverHeight * scale + 8.0,
+    );
+
+    final floatingState = ref.read(floatingLyricsProvider);
+    const floatingSize = Size(740.0, 115.0);
+    final lyricsBounds = Rect.fromLTWH(
+      floatingState.position.dx,
+      floatingState.position.dy,
+      floatingSize.width,
+      floatingSize.height,
+    );
+
+    WindowService.instance.updateOverlayHitTest(
+      enabled: true,
+      isLocked: isLocked,
+      notchBounds: notchBounds,
+      lyricsBounds: lyricsBounds,
+    );
+  }
+
+  Widget _buildMinimalBezelNotch(BuildContext context) {
+    final settings = ref.watch(settingsProvider);
+    final floatingLyrics = ref.watch(floatingLyricsProvider);
+    final isLocked = floatingLyrics.isLocked;
+
+    final scale = settings.scaleFactor;
+    final topWing = NotchDimensions.sliverTopWingRadius * scale;
+    final bottomRadius = _isMinimalNotchHovered
+        ? 14.0 * scale
+        : NotchDimensions.sliverRadiusValue * scale;
+    final bodyWidth = _isMinimalNotchHovered
+        ? (NotchDimensions.sliverWidth + 24.0) * scale
+        : NotchDimensions.sliverWidth * scale;
+    final bodyHeight = _isMinimalNotchHovered
+        ? 28.0 * scale
+        : NotchDimensions.sliverHeight * scale;
+    final totalWidth = bodyWidth + topWing * 2;
+    final totalHeight = bodyHeight;
+
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _isMinimalNotchHovered = true),
+      onExit: (_) => setState(() => _isMinimalNotchHovered = false),
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onDoubleTap: _exitFloatingLyrics,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          width: totalWidth,
+          height: totalHeight,
+          child: CustomPaint(
+            painter: SmoothNotchBorderPainter(
+              topRadius: topWing,
+              bottomRadius: bottomRadius,
+              borderColor: const Color(0x33FFFFFF),
+              strokeWidth: 0.8,
+            ),
+            child: ClipPath(
+              clipper: SmoothNotchClipper(
+                topRadius: topWing,
+                bottomRadius: bottomRadius,
+              ),
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  const Positioned.fill(
+                    child: ColoredBox(
+                      color: AppColors.notchBlack,
+                    ),
+                  ),
+                  AnimatedOpacity(
+                    opacity: _isMinimalNotchHovered ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: _isMinimalNotchHovered
+                        ? Center(
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                final nextLocked = !isLocked;
+                                ref
+                                    .read(floatingLyricsProvider.notifier)
+                                    .setLocked(nextLocked);
+                                _syncFloatingLyricsHitTest(isLocked: nextLocked);
+                              },
+                              child: Tooltip(
+                                message: isLocked
+                                    ? 'Unlock Floating Lyrics (drag to reposition)'
+                                    : 'Lock Floating Lyrics (click-through)',
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10.0, vertical: 4.0),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        isLocked
+                                            ? Icons.lock_rounded
+                                            : Icons.lock_open_rounded,
+                                        size: 13.0 * scale,
+                                        color: isLocked
+                                            ? Colors.white.withValues(alpha: 0.9)
+                                            : const Color(0xFF64B5F6),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        isLocked ? 'LOCKED' : 'UNLOCKED',
+                                        style: TextStyle(
+                                          fontSize: 9.0 * scale,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.8,
+                                          color: isLocked
+                                              ? Colors.white.withValues(alpha: 0.85)
+                                              : const Color(0xFF64B5F6),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Build
+  // ---------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    if (_showSettingsDialog) {
+      return CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.escape): _closeSettings,
+        },
+        child: Focus(
+          autofocus: true,
+          child: Scaffold(
+            backgroundColor: Colors.transparent,
+            body: Stack(
+              children: [
+                // Dimmed backdrop - clicking outside closes the dialog
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _closeSettings,
+                    child: Container(
+                      color: const Color(0x66000000),
+                    ),
+                  ),
+                ),
+                // Standalone popup settings dialog card matching user Image 5
+                Center(
+                  child: Container(
+                    width: 520,
+                    height: 380,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF16161A),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: const Color(0x22FFFFFF),
+                        width: 1.0,
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x88000000),
+                          blurRadius: 28,
+                          offset: Offset(0, 14),
+                          spreadRadius: 2,
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(18),
+                      child: SettingsPanel(
+                        onClose: _closeSettings,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final floatingLyrics = ref.watch(floatingLyricsProvider);
+    if (floatingLyrics.isVisible) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
+          children: [
+            // Minimal Bezel Notch at top center (matching user Image 1)
+            Align(
+              alignment: Alignment.topCenter,
+              child: _buildMinimalBezelNotch(context),
+            ),
+            // Synchronized Floating Lyrics positioned on desktop
+            Positioned(
+              left: floatingLyrics.position.dx,
+              top: floatingLyrics.position.dy,
+              child: SizedBox(
+                width: 740.0,
+                height: 115.0,
+                child: FloatingLyricsOverlay(
+                  onClose: _exitFloatingLyrics,
+                  onPositionChanged: (delta) {
+                    final newPos = floatingLyrics.position + delta;
+                    ref
+                        .read(floatingLyricsProvider.notifier)
+                        .updatePosition(newPos);
+                    WindowService.instance.updateLyricsHitTest(
+                      Rect.fromLTWH(newPos.dx, newPos.dy, 740.0, 115.0),
+                      isLocked: floatingLyrics.isLocked,
+                    );
+                  },
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final notchState = ref.watch(notchProvider);
+    final media = ref.watch(mediaProvider);
+    final settings = ref.watch(settingsProvider);
+
+    ref.listen<MediaState>(mediaProvider, _onMediaChanged);
+    ref.listen<BatteryState>(batteryProvider, _onBatteryChanged);
+    ref.listen<int>(
+      settingsProvider.select((s) => s.notchScale),
+      (prev, next) {
+        if (prev != null && prev != next) {
+          _onScaleChanged();
+        }
+      },
+    );
+
+    final accent = _resolveAccent(media, settings.accentMode);
+    final isPlaying = media.isPlaying;
+    final contentSize = notchState.currentSize;
+
+    final content = _buildContent(notchState.mode, media, settings);
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: MouseRegion(
+          onEnter: (_) => _onMouseEnter(),
+          onExit: (_) => _onMouseExit(),
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: _onNotchTap,
+            onDoubleTap: _onNotchDoubleTap,
+            onSecondaryTap: _onNotchSecondaryTap,
+            child: RepaintBoundary(
+              child: AnimatedBuilder(
+                animation: _animation,
+                child: content,
+                builder: (context, child) {
+                  final bodySize = _currentAnimatedSize();
+                  final radius = _currentAnimatedRadius();
+                  final topWing = NotchDimensions.topWingRadius(scale: settings.scaleFactor);
+                  final isHidden = notchState.mode == NotchMode.hidden;
+                  final effectiveTopWing = isHidden
+                      ? (NotchDimensions.sliverTopWingRadius * settings.scaleFactor)
+                      : topWing;
+                  final totalWidth = bodySize.width + effectiveTopWing * 2;
+                  final totalHeight = bodySize.height;
+                  final isCollapsed = isHidden ||
+                      notchState.mode == NotchMode.idle ||
+                      notchState.mode == NotchMode.compact ||
+                      notchState.mode == NotchMode.hoverPeek;
+                  final borderColor = (!isCollapsed && isPlaying)
+                      ? accent.withValues(alpha: 0.35)
+                      : (isHidden ? const Color(0x33FFFFFF) : const Color(0x18FFFFFF));
+
+                  return SizedBox(
+                    width: totalWidth,
+                    height: totalHeight,
+                    child: CustomPaint(
+                      painter: SmoothNotchBorderPainter(
+                        topRadius: effectiveTopWing,
+                        bottomRadius: radius.x,
+                        borderColor: borderColor,
+                        strokeWidth: 0.8,
+                      ),
+                      child: ClipPath(
+                        clipper: SmoothNotchClipper(
+                          topRadius: effectiveTopWing,
+                          bottomRadius: radius.x,
+                        ),
+                        child: ColoredBox(
+                          color: AppColors.notchBlack,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: effectiveTopWing),
+                            child: OverflowBox(
+                              alignment: isCollapsed
+                                  ? Alignment.center
+                                  : Alignment.topCenter,
+                              minWidth: contentSize.width,
+                              maxWidth: contentSize.width,
+                              minHeight: contentSize.height,
+                              maxHeight: contentSize.height,
+                              child: child,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContent(
+    NotchMode mode,
+    MediaState media,
+    AppSettings settings,
+  ) {
+    final scale = settings.scaleFactor;
+    switch (mode) {
+      case NotchMode.hidden:
+        return const SizedBox.shrink();
+
+      case NotchMode.hoverPeek:
+        final lyricsState = ref.watch(lyricsProvider);
+        final lines = lyricsState.lyrics?.lines ?? const [];
+        final activeIndex = lyricsState.activeLineIndex;
+        String lineText = '';
+        if (lines.isNotEmpty && activeIndex >= 0 && activeIndex < lines.length) {
+          lineText = lines[activeIndex].text;
+        } else if (media.hasMedia && media.title.isNotEmpty) {
+          lineText = '${media.title} — ${media.artist}';
+        } else {
+          lineText = 'Current lyric line appears here as it plays';
+        }
+
+        final accent = _resolveAccent(media, settings.accentMode);
+
+        return Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10.0),
+          child: Row(
+            children: [
+              // Left music banner
+              MusicBanner(
+                size: 24,
+                media: media,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              const SizedBox(width: 8),
+              // Center lyric text (Image 1 #2)
+              Expanded(
+                child: Text(
+                  lineText,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Right audio visualizer bars
+              AudioVisualizer(
+                isPlaying: media.isPlaying,
+                barColor: accent,
+                height: 12,
+                barWidth: 2.0,
+              ),
+            ],
+          ),
+        );
+
+      case NotchMode.largePanel:
+        return SettingsPanel(
+          onClose: () => _transitionTo(_afterPanelMode()),
+        );
+
+      case NotchMode.expandedMedia:
+        return MediaExpandedView(
+          media: media,
+          onTogglePlayPause: () =>
+              ref.read(mediaProvider.notifier).togglePlayPause(),
+          onNext: () => ref.read(mediaProvider.notifier).next(),
+          onPrevious: () => ref.read(mediaProvider.notifier).previous(),
+          onSeek: (pos) => ref.read(mediaProvider.notifier).seek(pos),
+          onOpenSettings: _openSettings,
+          onCollapse: () => _transitionTo(_restingMode()),
+          onToggleFloatingLyrics: _toggleFloatingLyrics,
+        );
+
+      case NotchMode.compact:
+        if (_showBatteryHud) {
+          return BatteryHudView(state: ref.read(batteryProvider));
+        }
+        if (media.hasMedia) {
+          return MediaCompactView(
+            media: media,
+            onTogglePlayPause: () =>
+                ref.read(mediaProvider.notifier).togglePlayPause(),
+          );
+        }
+        return ClosedNotchView(scale: scale);
+
+      case NotchMode.idle:
+        final hasContent = _hasClosedContent(settings);
+        return hasContent
+            ? ClosedNotchView(scale: scale)
+            : Center(child: NotchCenterBanner(scale: scale, media: media));
+    }
+  }
+}

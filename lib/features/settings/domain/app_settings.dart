@@ -60,8 +60,17 @@ class AppSettings {
   static const int maxCollapseDelayMs = 2500;
   static const int maxLyricsOffsetMs = 1500;
 
-  static const int minNotchScale = 60;
-  static const int maxNotchScale = 120;
+  static const int minNotchScale = 50;
+  static const int maxNotchScale = 160;
+
+  /// Calculates the recommended notch scale based on display resolution and DPI.
+  static int recommendedScaleForDisplayWidth(double width) {
+    if (width <= 1400) return 75;
+    if (width <= 1650) return 85;
+    if (width <= 2100) return 100;
+    if (width <= 2600) return 125;
+    return 140;
+  }
 
   // Existing settings
   final bool mediaEnabled;

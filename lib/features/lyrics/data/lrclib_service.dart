@@ -57,15 +57,44 @@ class LrclibService {
 
   void dispose() => _client.close();
 
-  /// Removes noise such as "(feat. ...)", "[Official Video]", "- Remastered".
+  /// Removes noise such as "(feat. ...)", "[Official Video]", "- Remastered", YouTube/browser tags.
   static String cleanTrackTitle(String raw) {
     var title = raw;
     title = title.replaceAll(RegExp(r'\(feat\..*?\)', caseSensitive: false), '');
     title = title.replaceAll(RegExp(r'\(ft\..*?\)', caseSensitive: false), '');
     title = title.replaceAll(RegExp(r'\[.*?\]'), '');
+    title = title.replaceAll(
+      RegExp(r'\((?:official\s+)?(?:music\s+)?(?:video|audio|lyrics?|visualizer|lyric\s+video|hd|4k|mv).*?\)', caseSensitive: false),
+      '',
+    );
     title = title.replaceAll(RegExp(r'-.*Remastered.*', caseSensitive: false), '');
     title = title.replaceAll(RegExp(r'-.*Official.*', caseSensitive: false), '');
+    title = title.replaceAll(RegExp(r'\s*-\s*YouTube(?:\s*Music)?$', caseSensitive: false), '');
+    title = title.replaceAll(RegExp(r'\s*-\s*Google Chrome$', caseSensitive: false), '');
+    title = title.replaceAll(RegExp(r'\s*-\s*Brave$', caseSensitive: false), '');
     return title.trim();
+  }
+
+  /// Parses artist and track name when artist is missing or when YouTube sends "Artist - Track"
+  static (String track, String artist) parseArtistAndTitle(String rawTrack, String rawArtist) {
+    var effectiveArtist = rawArtist.replaceAll(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '').trim();
+    var effectiveTrack = cleanTrackTitle(rawTrack);
+
+    // If artist is empty or generic, try splitting "Artist - Track" from the title
+    if (effectiveArtist.isEmpty || effectiveArtist.toLowerCase() == 'youtube') {
+      const separators = [' - ', ' – ', ' — ', ' : '];
+      for (final sep in separators) {
+        if (effectiveTrack.contains(sep)) {
+          final parts = effectiveTrack.split(sep);
+          if (parts.length >= 2 && parts[0].trim().isNotEmpty && parts[1].trim().isNotEmpty) {
+            effectiveArtist = parts[0].trim();
+            effectiveTrack = cleanTrackTitle(parts.sublist(1).join(sep).trim());
+            break;
+          }
+        }
+      }
+    }
+    return (effectiveTrack, effectiveArtist);
   }
 
   Future<LyricsLookup> fetchLyrics({
@@ -74,19 +103,20 @@ class LrclibService {
     String? albumName,
     int? durationSeconds,
   }) async {
-    if (trackName.trim().isEmpty || artistName.trim().isEmpty) {
+    final (cleaned, effectiveArtist) = parseArtistAndTitle(trackName, artistName);
+    if (cleaned.isEmpty) {
       return const LyricsLookup.notFound();
     }
 
-    final cleaned = cleanTrackTitle(trackName);
-
     // 1. Local cache (hits and recent misses).
-    final cached = await LyricsCache.instance.read(cleaned, artistName);
-    if (cached != null) {
-      final hit = cached.data;
-      return hit != null
-          ? LyricsLookup.found(hit)
-          : const LyricsLookup.notFound();
+    if (effectiveArtist.isNotEmpty) {
+      final cached = await LyricsCache.instance.read(cleaned, effectiveArtist);
+      if (cached != null) {
+        final hit = cached.data;
+        return hit != null
+            ? LyricsLookup.found(hit)
+            : const LyricsLookup.notFound();
+      }
     }
 
     // 2. Back off while rate-limited / server unhealthy.
@@ -97,13 +127,14 @@ class LrclibService {
 
     try {
       // 3. Exact match (only when we have everything LRCLIB wants).
-      if (albumName != null &&
+      if (effectiveArtist.isNotEmpty &&
+          albumName != null &&
           albumName.isNotEmpty &&
           durationSeconds != null &&
           durationSeconds > 0) {
         final exact = await _getJson('/get', {
           'track_name': cleaned,
-          'artist_name': artistName,
+          'artist_name': effectiveArtist,
           'album_name': albumName,
           'duration': durationSeconds.toString(),
         });
@@ -111,32 +142,37 @@ class LrclibService {
 
         final body = exact.json;
         if (body is Map<String, dynamic>) {
-          final data = await _acceptAndCache(body, trackName, cleaned, artistName);
+          final data = await _acceptAndCache(body, trackName, cleaned, effectiveArtist);
           if (data != null) return LyricsLookup.found(data);
         }
       }
 
       // 4. Search, accepting only candidates that actually match.
-      final attempts = <Map<String, String>>[
-        {'track_name': cleaned, 'artist_name': artistName},
-        {'q': '$cleaned $artistName'},
-      ];
+      final attempts = <Map<String, String>>[];
+      if (effectiveArtist.isNotEmpty) {
+        attempts.add({'track_name': cleaned, 'artist_name': effectiveArtist});
+        attempts.add({'q': '$cleaned $effectiveArtist'});
+      }
+      attempts.add({'q': cleaned});
+
       for (final params in attempts) {
         final res = await _getJson('/search', params);
         if (res.failed) return const LyricsLookup.failed();
 
         final json = res.json;
         if (json is List<dynamic>) {
-          final best = _pickBest(json, cleaned, artistName, durationSeconds);
+          final best = _pickBest(json, cleaned, effectiveArtist, durationSeconds);
           if (best != null) {
             final data =
-                await _acceptAndCache(best, trackName, cleaned, artistName);
+                await _acceptAndCache(best, trackName, cleaned, effectiveArtist.isNotEmpty ? effectiveArtist : (best['artistName'] ?? ''));
             if (data != null) return LyricsLookup.found(data);
           }
         }
       }
 
-      await LyricsCache.instance.saveMiss(cleaned, artistName);
+      if (effectiveArtist.isNotEmpty) {
+        await LyricsCache.instance.saveMiss(cleaned, effectiveArtist);
+      }
       return const LyricsLookup.notFound();
     } on TimeoutException {
       return const LyricsLookup.failed();
@@ -230,7 +266,7 @@ class LrclibService {
       final title = LyricsCache.normalize('${item['trackName'] ?? ''}');
       final art = LyricsCache.normalize('${item['artistName'] ?? ''}');
       final titleScore = _similarity(wantTitle, title);
-      final artistScore = _similarity(wantArtist, art);
+      final artistScore = wantArtist.isEmpty ? 2 : _similarity(wantArtist, art);
       if (titleScore < 2 || artistScore < 2) continue;
 
       var score = titleScore + artistScore;
@@ -239,10 +275,12 @@ class LrclibService {
       if (durationSeconds != null && durationSeconds > 0 && duration is num) {
         final diff = (duration.toDouble() - durationSeconds).abs();
         if (diff <= 2) {
-          score += 3;
+          score += 4;
         } else if (diff <= 5) {
+          score += 2;
+        } else if (diff <= 15) {
           score += 1;
-        } else if (diff > 10) {
+        } else if (diff > 45) {
           continue;
         }
       }

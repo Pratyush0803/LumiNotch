@@ -40,6 +40,9 @@ void main() {
 
       const s120 = AppSettings(notchScale: 120);
       expect(s120.scaleFactor, closeTo(1.2, 0.001));
+
+      const s160 = AppSettings(notchScale: 160);
+      expect(s160.scaleFactor, closeTo(1.6, 0.001));
     });
 
     test('sanitized clamps out-of-range values', () {
@@ -55,7 +58,7 @@ void main() {
       );
       final clean = bad.sanitized();
 
-      expect(clean.notchScale, equals(120));
+      expect(clean.notchScale, equals(AppSettings.maxNotchScale));
       expect(clean.autoCollapseDelayMs, equals(AppSettings.minCollapseDelayMs));
       expect(clean.lyricsOffsetMs, equals(AppSettings.maxLyricsOffsetMs));
       expect(clean.weatherLat, equals(90.0));
@@ -147,6 +150,14 @@ void main() {
         DateMode.fromString(null, DateMode.day),
         equals(DateMode.day),
       );
+    });
+
+    test('recommendedScaleForDisplayWidth calculates optimal scales for various displays', () {
+      expect(AppSettings.recommendedScaleForDisplayWidth(1366), equals(75));
+      expect(AppSettings.recommendedScaleForDisplayWidth(1600), equals(85));
+      expect(AppSettings.recommendedScaleForDisplayWidth(1920), equals(100));
+      expect(AppSettings.recommendedScaleForDisplayWidth(2560), equals(125));
+      expect(AppSettings.recommendedScaleForDisplayWidth(3840), equals(140));
     });
   });
 }

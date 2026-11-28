@@ -563,6 +563,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
     if (currentMode == NotchMode.hidden) return; // Do not expand thin sliver on hover (double-tap restores)
     if (currentMode == NotchMode.largePanel) return; // In settings
     if (currentMode == NotchMode.expandedMedia) return; // Already expanded
+    if (currentMode == NotchMode.hoverPeek) return; // Already in hover peek; avoid restart jitter
 
     final settings = ref.read(settingsProvider);
     if (!settings.triggerOnHover) return; // Click-only mode
@@ -586,7 +587,12 @@ class _NotchShellState extends ConsumerState<NotchShell>
     if (currentMode == NotchMode.largePanel) return; // Keep settings open
 
     if (currentMode == NotchMode.hoverPeek) {
-      _transitionTo(_restingMode());
+      // Debounce exit from hoverPeek so resting at the boundary does not oscillate
+      _collapseTimer = Timer(const Duration(milliseconds: 320), () {
+        if (!_isHovered && mounted) {
+          _transitionTo(_restingMode());
+        }
+      });
       return;
     }
 

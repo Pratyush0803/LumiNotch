@@ -21,8 +21,8 @@ class FadedMarqueeText extends StatefulWidget {
     this.style,
     this.textAlign = TextAlign.center,
     this.fadeWidth = 16.0,
-    this.pixelsPerSecond = 35.0,
-    this.pauseDuration = const Duration(milliseconds: 1400),
+    this.pixelsPerSecond = 32.0,
+    this.pauseDuration = const Duration(milliseconds: 2000),
   });
 
   @override
@@ -129,9 +129,7 @@ class _FadedMarqueeTextState extends State<FadedMarqueeText>
     final duration = Duration(milliseconds: (durationSeconds * 1000).round());
 
     _controller.duration = duration;
-    _controller.reverseDuration = Duration(
-      milliseconds: (duration.inMilliseconds * 0.75).round(),
-    );
+    _controller.reverseDuration = duration;
 
     if (!_isOverflowing || _overflowDistance != overflow) {
       setState(() {

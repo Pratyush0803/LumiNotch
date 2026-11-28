@@ -65,13 +65,52 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       final lyrics = lyricsState.lyrics;
       if (lyrics == null || lyrics.isEmpty) {
         lyricsContent = Center(
-          child: Text(
-            lyricsState.errorMessage ?? 'No lyrics available',
-            style: const TextStyle(
-              color: AppColors.textMuted,
-              fontSize: 12,
-              fontStyle: FontStyle.italic,
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                lyricsState.errorMessage ?? 'No lyrics available',
+                style: const TextStyle(
+                  color: AppColors.textMuted,
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                ),
+              ),
+              if (media.hasMedia && media.title.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                GestureDetector(
+                  onTap: () {
+                    ref.read(lyricsProvider.notifier).retry(media);
+                  },
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0x22FFFFFF),
+                      borderRadius: BorderRadius.circular(6),
+                      border:
+                          Border.all(color: const Color(0x33FFFFFF), width: 0.8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.refresh_rounded,
+                            size: 12, color: widget.accentColor),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Search Again',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.9),
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         );
       } else if (!lyrics.isSynced) {

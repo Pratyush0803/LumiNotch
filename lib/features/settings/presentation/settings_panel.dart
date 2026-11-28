@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:screen_retriever/screen_retriever.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/window/tray_service.dart';
@@ -252,7 +253,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             ],
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 4),
+        _buildNotchSizeSection(settings, notifier, accent),
+        const SizedBox(height: 10),
         const Divider(color: Color(0x18FFFFFF), height: 1),
         const SizedBox(height: 12),
         // Shutdown NotchNook row
@@ -432,35 +435,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     return ListView(
       padding: const EdgeInsets.only(top: 4),
       children: [
-        // Scale slider
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 2.0),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Notch Scale: ${settings.notchScale}%',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              Expanded(
-                child: Slider(
-                  value: settings.notchScale.toDouble(),
-                  min: AppSettings.minNotchScale.toDouble(),
-                  max: AppSettings.maxNotchScale.toDouble(),
-                  divisions: 12,
-                  activeColor: accent,
-                  onChanged: (val) {
-                    notifier.setNotchScale(val.round());
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
+        _buildNotchSizeSection(settings, notifier, accent),
+        const SizedBox(height: 6),
         // Slots configuration
         _buildSlotSelector(
           title: 'Left Slot',
@@ -686,6 +662,214 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             color: isSelected ? Colors.white : AppColors.textSecondary,
             fontSize: 11,
             fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildNotchSizeSection(
+    AppSettings settings,
+    SettingsNotifier notifier,
+    Color accent,
+  ) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 4.0),
+      padding: const EdgeInsets.all(10.0),
+      decoration: BoxDecoration(
+        color: const Color(0xFF181820),
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: const Color(0x22FFFFFF), width: 0.8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Notch Size & Scaling',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.0,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'Manual scale for small or large laptop displays',
+                    style: TextStyle(
+                      color: Color(0x88FFFFFF),
+                      fontSize: 10.0,
+                    ),
+                  ),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(color: accent.withValues(alpha: 0.4), width: 0.8),
+                ),
+                child: Text(
+                  '${settings.notchScale}%',
+                  style: TextStyle(
+                    color: accent,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Quick presets + Auto Fit
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _buildPresetPill(
+                  label: '75% Small',
+                  targetScale: 75,
+                  currentScale: settings.notchScale,
+                  accent: accent,
+                  onTap: () => notifier.setNotchScale(75),
+                ),
+                const SizedBox(width: 5),
+                _buildPresetPill(
+                  label: '100% Default',
+                  targetScale: 100,
+                  currentScale: settings.notchScale,
+                  accent: accent,
+                  onTap: () => notifier.setNotchScale(100),
+                ),
+                const SizedBox(width: 5),
+                _buildPresetPill(
+                  label: '125% Large',
+                  targetScale: 125,
+                  currentScale: settings.notchScale,
+                  accent: accent,
+                  onTap: () => notifier.setNotchScale(125),
+                ),
+                const SizedBox(width: 5),
+                _buildPresetPill(
+                  label: '150% XL',
+                  targetScale: 150,
+                  currentScale: settings.notchScale,
+                  accent: accent,
+                  onTap: () => notifier.setNotchScale(150),
+                ),
+                const SizedBox(width: 5),
+                GestureDetector(
+                  onTap: () async {
+                    double displayWidth = 1920.0;
+                    try {
+                      final display = await ScreenRetriever.instance.getPrimaryDisplay();
+                      displayWidth = display.size.width;
+                    } catch (_) {}
+                    final recommended =
+                        AppSettings.recommendedScaleForDisplayWidth(displayWidth);
+                    notifier.setNotchScale(recommended);
+                  },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF262632),
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: const Color(0x33FFFFFF), width: 0.8),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.auto_awesome_rounded, size: 11, color: accent),
+                        const SizedBox(width: 3),
+                        const Text(
+                          'Auto Fit',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          // Continuous Slider
+          Row(
+            children: [
+              const Text(
+                '50%',
+                style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5),
+              ),
+              Expanded(
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 2.5,
+                    thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.0),
+                    overlayShape: const RoundSliderOverlayShape(overlayRadius: 12.0),
+                  ),
+                  child: Slider(
+                    value: settings.notchScale.toDouble().clamp(
+                          AppSettings.minNotchScale.toDouble(),
+                          AppSettings.maxNotchScale.toDouble(),
+                        ),
+                    min: AppSettings.minNotchScale.toDouble(),
+                    max: AppSettings.maxNotchScale.toDouble(),
+                    divisions: 22,
+                    activeColor: accent,
+                    inactiveColor: const Color(0x22FFFFFF),
+                    onChanged: (val) {
+                      notifier.setNotchScale(val.round());
+                    },
+                  ),
+                ),
+              ),
+              const Text(
+                '160%',
+                style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPresetPill({
+    required String label,
+    required int targetScale,
+    required int currentScale,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final isSelected = currentScale == targetScale;
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+        decoration: BoxDecoration(
+          color: isSelected ? accent.withValues(alpha: 0.25) : const Color(0xFF22222C),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isSelected ? accent : const Color(0x22FFFFFF),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: isSelected ? Colors.white : const Color(0xAAFFFFFF),
+            fontSize: 10.0,
+            fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
           ),
         ),
       ),

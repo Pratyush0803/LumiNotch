@@ -83,6 +83,15 @@ class LyricsNotifier extends StateNotifier<LyricsState> {
     _load(media, key);
   }
 
+  void retry(MediaState media) {
+    if (!media.hasMedia || media.title.isEmpty) return;
+    final key = '${media.artist}\u001f${media.title}';
+    _failedKey = '';
+    _failedAt = null;
+    _trackKey = '';
+    _load(media, key);
+  }
+
   Future<void> _load(MediaState media, String key) async {
     _trackKey = key;
     final seq = ++_requestSeq;

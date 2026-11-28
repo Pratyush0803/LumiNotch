@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:palette_generator_master/palette_generator_master.dart';
 
 import '../domain/media_state.dart';
+import 'artwork_fallback_service.dart';
 import 'media_service.dart';
 
 /// Bridges the native Windows media manager (GSMTC) to Dart.
@@ -150,6 +151,33 @@ class WindowsMediaService implements MediaService {
 
     if (needsPalette && bytes != null) {
       _extractPalette(hash, bytes);
+    } else if (hasMedia && title.isNotEmpty && (bytes == null || bytes.length <= 4096)) {
+      _triggerArtworkFallback(title, artist);
+    }
+  }
+
+  String _lastOnlineArtworkTrack = '';
+
+  Future<void> _triggerArtworkFallback(String title, String artist) async {
+    final trackKey = '$artist\u001f$title';
+    if (_lastOnlineArtworkTrack == trackKey) return;
+    _lastOnlineArtworkTrack = trackKey;
+
+    final onlineBytes = await ArtworkFallbackService.instance.fetchArtwork(
+      track: title,
+      artist: artist,
+    );
+    if (onlineBytes != null && onlineBytes.isNotEmpty && !_disposed) {
+      if (_state.title == title &&
+          (_state.artworkBytes == null || _state.artworkBytes!.length <= 4096)) {
+        final newHash = onlineBytes.length;
+        _state = _state.copyWith(
+          artworkBytes: onlineBytes,
+          artworkHash: newHash,
+        );
+        _stateController.add(_state);
+        _extractPalette(newHash, onlineBytes);
+      }
     }
   }
 

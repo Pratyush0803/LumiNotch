@@ -425,7 +425,10 @@ class MediaManagerImpl {
 
     try {
       props_token_ = session_.MediaPropertiesChanged(
-          [signal](auto const&, auto const&) { signal->RequestRefresh(); });
+          [this, signal](auto const&, auto const&) {
+            artwork_attempts_ = 0;
+            signal->RequestRefresh();
+          });
       playback_token_ = session_.PlaybackInfoChanged(
           [signal](auto const&, auto const&) { signal->RequestRefresh(); });
       timeline_token_ = session_.TimelinePropertiesChanged(
@@ -522,6 +525,11 @@ class MediaManagerImpl {
   bool HasArtwork() {
     std::lock_guard<std::mutex> lock(state_mutex_);
     return !artwork_.empty();
+  }
+
+  size_t ArtworkSize() {
+    std::lock_guard<std::mutex> lock(state_mutex_);
+    return artwork_.size();
   }
 
   std::vector<uint8_t> ReadThumbnail(
@@ -646,10 +654,15 @@ class MediaManagerImpl {
             artwork_attempts_ = 0;
             SetArtwork({});
           }
-          if (!HasArtwork() && artwork_attempts_ < kMaxArtworkAttempts) {
+          const bool is_small_artwork = HasArtwork() && ArtworkSize() <= 4096;
+          if ((!HasArtwork() || is_small_artwork) && artwork_attempts_ < kMaxArtworkAttempts) {
             ++artwork_attempts_;
             std::vector<uint8_t> bytes = ReadThumbnail(props);
-            if (!bytes.empty()) SetArtwork(std::move(bytes));
+            if (!bytes.empty()) {
+              if (!HasArtwork() || bytes.size() > ArtworkSize() || HashBytes(bytes) != artwork_hash_) {
+                SetArtwork(std::move(bytes));
+              }
+            }
           }
         }
         // On timeout, keep the last known title/artist/album.

@@ -15,8 +15,8 @@ const String kAppVersion = '1.0.0';
 class NotchDimensions {
   NotchDimensions._();
 
-  static const double minScale = 0.6;
-  static const double maxScale = 1.2;
+  static const double minScale = 0.5;
+  static const double maxScale = 1.6;
 
   /// Original minimal idle pill dimensions (only camera hardware pill, no content)
   static const double idleWidth = 160.0;

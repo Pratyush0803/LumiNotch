@@ -28,7 +28,7 @@ class LyricsCache {
   static const String _indexKey = '${_prefix}index';
   static const String _migratedKey = '${_prefix}migrated';
   static const int _maxEntries = 300;
-  static const Duration _missTtl = Duration(hours: 12);
+  static const Duration _missTtl = Duration(minutes: 10);
 
   bool _migrated = false;
 

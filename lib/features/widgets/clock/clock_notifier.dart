@@ -4,8 +4,9 @@ import '../../settings/state/settings_notifier.dart';
 import 'clock_formatter.dart';
 
 class ClockNotifier extends StateNotifier<DateTime> {
-  ClockNotifier({required this._showSeconds})
-      : super(DateTime.now()) {
+  ClockNotifier({required bool showSeconds})
+      : _showSeconds = showSeconds,
+        super(DateTime.now()) {
     _startTimer();
   }
 

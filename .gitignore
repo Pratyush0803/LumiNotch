@@ -50,3 +50,11 @@ app.*.map.json
 # Windows / Desktop ephemeral build artifacts
 windows/flutter/ephemeral/
 
+# Agent skills and instructions
+.agents/
+.agent/
+skills/
+GEMINI.md
+.gemini/
+
+

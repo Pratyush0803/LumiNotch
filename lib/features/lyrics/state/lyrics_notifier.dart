@@ -32,8 +32,9 @@ class LyricsState {
 }
 
 class LyricsNotifier extends StateNotifier<LyricsState> {
-  LyricsNotifier(this._service, {this._offsetMs = 0})
-      : super(const LyricsState());
+  LyricsNotifier(this._service, {int offsetMs = 0})
+      : _offsetMs = offsetMs,
+        super(const LyricsState());
 
   final LrclibService _service;
   int _offsetMs;

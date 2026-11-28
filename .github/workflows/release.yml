@@ -78,22 +78,28 @@ jobs:
           $ver = "${{ steps.release_tag.outputs.tag }}" -replace "^v", ""
           if (-not $ver) { $ver = "1.0.0" }
 
+          $sourceDir = (Resolve-Path "build\windows\x64\runner\Release").Path
+          $iconFile = (Resolve-Path "windows\runner\resources\app_icon.ico").Path
+          $outputDir = (Resolve-Path "dist").Path
+          $issFile = (Resolve-Path "packaging\windows\setup.iss").Path
+
           Write-Host "Compiling Inno Setup installer for version $ver..."
           & $iscc "/DMyAppVersion=$ver" `
-                  "/DSourceDir=build\windows\x64\runner\Release" `
-                  "/DIconFile=windows\runner\resources\app_icon.ico" `
-                  "/DOutputDir=dist" `
-                  "packaging\windows\setup.iss"
+                  "/DSourceDir=$sourceDir" `
+                  "/DIconFile=$iconFile" `
+                  "/DOutputDir=$outputDir" `
+                  "$issFile"
 
-          if (-not (Test-Path "dist\NotchNook-Setup.exe")) {
-            Write-Error "Installer binary dist\NotchNook-Setup.exe was not created."
+          $installerExe = Join-Path $outputDir "NotchNook-Setup.exe"
+          if (-not (Test-Path $installerExe)) {
+            Write-Error "Installer binary $installerExe was not created."
             exit 1
           }
 
           Write-Host "Generating SHA-256 checksum for installer..."
-          $hashSetup = (Get-FileHash -Path "dist\NotchNook-Setup.exe" -Algorithm SHA256).Hash
-          "$hashSetup  NotchNook-Setup.exe" | Out-File -FilePath "dist\NotchNook-Setup.exe.sha256" -Encoding ascii
-          Write-Host "Installer compiled: dist\NotchNook-Setup.exe (SHA256: $hashSetup)"
+          $hashSetup = (Get-FileHash -Path $installerExe -Algorithm SHA256).Hash
+          "$hashSetup  NotchNook-Setup.exe" | Out-File -FilePath "$outputDir\NotchNook-Setup.exe.sha256" -Encoding ascii
+          Write-Host "Installer compiled: $installerExe (SHA256: $hashSetup)"
 
       - name: Package Release Archive & Generate Checksum
         shell: pwsh

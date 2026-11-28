@@ -84,22 +84,27 @@ class TrayService with TrayListener {
     trayManager.popUpContextMenu();
   }
 
+  /// Quits the entire application cleanly.
+  Future<void> quitApp() async {
+    try {
+      await trayManager.destroy();
+    } catch (e) {
+      debugPrint('Tray destroy error: $e');
+    }
+    try {
+      await windowManager.destroy();
+    } catch (e) {
+      debugPrint('Window destroy error: $e');
+    }
+    exit(0);
+  }
+
   @override
   void onTrayMenuItemClick(MenuItem menuItem) async {
     switch (menuItem.key) {
       case 'quit':
-        // Each step is guarded so a failure can never prevent the exit.
-        try {
-          await trayManager.destroy();
-        } catch (e) {
-          debugPrint('Tray destroy error: $e');
-        }
-        try {
-          await windowManager.destroy();
-        } catch (e) {
-          debugPrint('Window destroy error: $e');
-        }
-        exit(0);
+        await quitApp();
+        break;
       case 'floating_lyrics':
         onToggleFloatingLyrics?.call();
         break;

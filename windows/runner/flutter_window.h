@@ -19,8 +19,12 @@ class FlutterWindow : public Win32Window {
 
   void SetOverlayHitTest(bool enabled, bool is_locked,
                          double notch_l, double notch_t, double notch_r, double notch_b,
-                         double lyrics_l, double lyrics_t, double lyrics_r, double lyrics_b);
+                         double lyrics_l, double lyrics_t, double lyrics_r, double lyrics_b,
+                         bool settings_visible = false,
+                         double settings_l = 0.0, double settings_t = 0.0,
+                         double settings_r = 0.0, double settings_b = 0.0);
   void UpdateLyricsRect(double lyrics_l, double lyrics_t, double lyrics_r, double lyrics_b, bool is_locked);
+  void UpdateSettingsRect(double settings_l, double settings_t, double settings_r, double settings_b, bool visible = true);
 
  protected:
   // Win32Window:
@@ -52,6 +56,12 @@ class FlutterWindow : public Win32Window {
   double lyrics_top_ = 0.0;
   double lyrics_right_ = 0.0;
   double lyrics_bottom_ = 0.0;
+
+  bool settings_visible_ = false;
+  double settings_left_ = 0.0;
+  double settings_top_ = 0.0;
+  double settings_right_ = 0.0;
+  double settings_bottom_ = 0.0;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

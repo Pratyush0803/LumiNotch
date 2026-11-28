@@ -97,6 +97,8 @@ class WindowService with WindowListener implements ScreenListener {
     bool isLocked = true,
     Rect? notchBounds,
     Rect? lyricsBounds,
+    bool settingsVisible = false,
+    Rect? settingsBounds,
   }) async {
     try {
       await _overlayChannel.invokeMethod('setOverlayHitTest', {
@@ -110,10 +112,31 @@ class WindowService with WindowListener implements ScreenListener {
         'lyricsTop': lyricsBounds?.top ?? 0.0,
         'lyricsRight': lyricsBounds?.right ?? 0.0,
         'lyricsBottom': lyricsBounds?.bottom ?? 0.0,
+        'settingsVisible': settingsVisible,
+        'settingsLeft': settingsBounds?.left ?? 0.0,
+        'settingsTop': settingsBounds?.top ?? 0.0,
+        'settingsRight': settingsBounds?.right ?? 0.0,
+        'settingsBottom': settingsBounds?.bottom ?? 0.0,
       });
     } catch (e) {
       debugPrint('Error updating overlay hit-test: $e');
     }
+  }
+
+  /// Updates only the settings hit-test rect while dragging or repositioning.
+  Future<void> updateSettingsHitTest(
+    Rect settingsBounds, {
+    bool visible = true,
+  }) async {
+    try {
+      await _overlayChannel.invokeMethod('updateSettingsRect', {
+        'settingsVisible': visible,
+        'settingsLeft': settingsBounds.left,
+        'settingsTop': settingsBounds.top,
+        'settingsRight': settingsBounds.right,
+        'settingsBottom': settingsBounds.bottom,
+      });
+    } catch (_) {}
   }
 
   /// Updates only the lyrics hit-test rect while dragging.
@@ -180,8 +203,59 @@ class WindowService with WindowListener implements ScreenListener {
   bool _isModal = false;
   bool get isModal => _isModal;
 
-  /// Enters modal dialog mode: expands the transparent window to cover the screen
-  /// so a centered modal dialog (e.g. Settings Dialog) can be displayed.
+  bool _isSettingsOpen = false;
+  bool get isSettingsOpen => _isSettingsOpen;
+
+  /// Enters settings overlay mode: expands the transparent window to cover the screen
+  /// so both the Notch and the Settings card are visible with click-through elsewhere.
+  Future<void> enterSettingsMode({
+    required Rect notchBounds,
+    required Rect settingsBounds,
+    Rect? lyricsBounds,
+    bool isLyricsLocked = true,
+  }) {
+    _isSettingsOpen = true;
+    _isModal = true;
+    return _enqueue(() async {
+      try {
+        final display = await ScreenRetriever.instance.getPrimaryDisplay();
+        await windowManager.setBounds(
+          Rect.fromLTWH(0, 0, display.size.width, display.size.height - 1),
+        );
+        await updateOverlayHitTest(
+          enabled: true,
+          isLocked: isLyricsLocked,
+          notchBounds: notchBounds,
+          lyricsBounds: lyricsBounds,
+          settingsVisible: true,
+          settingsBounds: settingsBounds,
+        );
+      } catch (e) {
+        debugPrint('Error entering settings mode: $e');
+      }
+    });
+  }
+
+  /// Exits settings overlay mode and restores window to top-center with [size].
+  Future<void> exitSettingsMode(Size size, {bool keepFloatingLyrics = false}) {
+    _isSettingsOpen = false;
+    _isModal = false;
+    _currentSize = size;
+    return _enqueue(() async {
+      try {
+        if (!keepFloatingLyrics) {
+          await updateOverlayHitTest(enabled: false);
+          await _apply(size);
+        } else {
+          await updateSettingsHitTest(Rect.zero, visible: false);
+        }
+      } catch (e) {
+        debugPrint('Error exiting settings mode: $e');
+      }
+    });
+  }
+
+  /// Legacy modal helper.
   Future<void> enterModalMode() {
     _isModal = true;
     return _enqueue(() async {
@@ -196,18 +270,8 @@ class WindowService with WindowListener implements ScreenListener {
     });
   }
 
-  /// Exits modal dialog mode and restores window to top-center with [size].
-  Future<void> exitModalMode(Size size) {
-    _isModal = false;
-    _currentSize = size;
-    return _enqueue(() async {
-      try {
-        await _apply(size);
-      } catch (e) {
-        debugPrint('Error exiting modal mode: $e');
-      }
-    });
-  }
+  /// Legacy modal helper.
+  Future<void> exitModalMode(Size size) => exitSettingsMode(size);
 
   Future<void> _apply(Size size) async {
     if (_isFloatingLyrics || _isModal) return;

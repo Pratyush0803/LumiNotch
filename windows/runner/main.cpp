@@ -19,16 +19,20 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Single-instance enforcement: if the app is already running, exit.
-  HANDLE single_instance_mutex =
-      ::CreateMutex(nullptr, TRUE, APP_NAME L"_SingleInstance_Mutex");
-  if (::GetLastError() == ERROR_ALREADY_EXISTS) {
-    HWND existing_window =
-        ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", APP_NAME);
-    if (existing_window) {
-      ::SetForegroundWindow(existing_window);
+  // Single-instance enforcement: allow debug multi-instance
+  bool is_multi_instance = (command_line && (wcsstr(command_line, L"--multi-instance") != nullptr));
+  HANDLE single_instance_mutex = nullptr;
+  if (!is_multi_instance) {
+    single_instance_mutex =
+        ::CreateMutex(nullptr, TRUE, APP_NAME L"_SingleInstance_Mutex");
+    if (::GetLastError() == ERROR_ALREADY_EXISTS) {
+      HWND existing_window =
+          ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", APP_NAME);
+      if (existing_window) {
+        ::SetForegroundWindow(existing_window);
+      }
+      return EXIT_SUCCESS;
     }
-    return EXIT_SUCCESS;
   }
 
   // Initialize COM, so that it is available for use in the library and/or
@@ -48,7 +52,7 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (!window.Create(APP_NAME, origin, size)) {
     return EXIT_FAILURE;
   }
-  window.SetQuitOnClose(false);
+  window.SetQuitOnClose(is_multi_instance);
 
   ::MSG msg;
   while (::GetMessage(&msg, nullptr, 0, 0)) {

@@ -199,20 +199,20 @@ class _MeshGradientPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(0, 0, w, h));
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), paint3);
 
-    // 3. Subtle inner border / glow
-    final borderPaint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.0
+    // 3. Smooth top edge blend so that both top-left and top-right wings/corners
+    // merge into the exact same uniform dark tone with zero color mismatch.
+    final topEdgeFade = Paint()
       ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
         colors: [
-          c1.withValues(alpha: 0.35),
-          const Color(0x10FFFFFF),
-          c2.withValues(alpha: 0.20),
+          cDark,
+          cDark.withValues(alpha: 0.80),
+          Colors.transparent,
         ],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0.5, 0.5, w - 1, h - 1), borderPaint);
+        stops: const [0.0, 0.40, 1.0],
+      ).createShader(Rect.fromLTWH(0, 0, w, 28));
+    canvas.drawRect(Rect.fromLTWH(0, 0, w, 28), topEdgeFade);
   }
 
   @override

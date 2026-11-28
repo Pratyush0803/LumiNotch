@@ -468,10 +468,30 @@ class MediaManagerImpl {
         case CommandType::kPause:
           (void)AwaitWithTimeout(session_.TryPauseAsync(), kAsyncTimeout);
           break;
-        case CommandType::kToggle:
-          (void)AwaitWithTimeout(session_.TryTogglePlayPauseAsync(),
-                                 kAsyncTimeout);
+        case CommandType::kToggle: {
+          bool toggled = false;
+          try {
+            auto res = AwaitWithTimeout(session_.TryTogglePlayPauseAsync(), kAsyncTimeout);
+            toggled = (res && *res);
+          } catch (...) {}
+          if (!toggled) {
+            // Fallback for players (Chrome/Edge/Spotify) that do not support toggle directly
+            try {
+              auto playback = session_.GetPlaybackInfo();
+              if (playback) {
+                if (playback.PlaybackStatus() ==
+                    wmc::GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing) {
+                  (void)AwaitWithTimeout(session_.TryPauseAsync(), kAsyncTimeout);
+                } else {
+                  (void)AwaitWithTimeout(session_.TryPlayAsync(), kAsyncTimeout);
+                }
+              }
+            } catch (const winrt::hresult_error& e) {
+              LogError(L"toggle fallback", e);
+            }
+          }
           break;
+        }
         case CommandType::kNext:
           (void)AwaitWithTimeout(session_.TrySkipNextAsync(), kAsyncTimeout);
           break;
@@ -484,6 +504,9 @@ class MediaManagerImpl {
               session_.TryChangePlaybackPositionAsync(command.seek_ms * 10000),
               kAsyncTimeout);
           break;
+      }
+      if (signal_) {
+        signal_->RequestRefresh();
       }
     } catch (const winrt::hresult_error& e) {
       LogError(L"command", e);

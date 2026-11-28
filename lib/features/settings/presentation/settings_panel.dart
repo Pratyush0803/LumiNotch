@@ -2,15 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/window/tray_service.dart';
 import '../domain/app_settings.dart';
 import '../state/settings_notifier.dart';
+import '../../updater/presentation/update_view.dart';
 
 class SettingsPanel extends ConsumerStatefulWidget {
   final VoidCallback onClose;
+  final ValueChanged<Offset>? onDragHeader;
 
   const SettingsPanel({
     super.key,
     required this.onClose,
+    this.onDragHeader,
   });
 
   @override
@@ -41,43 +45,63 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Header Row: App Logo + "NotchNook settings" on left, 'X' on right
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(5),
-                    child: Image.asset(
-                      'assets/branding/png/notchnook_icon_256.png',
-                      width: 20,
-                      height: 20,
-                      filterQuality: FilterQuality.medium,
+          // Header Row: App Logo + "NotchNook settings" on left, 'X' on right (draggable)
+          GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onPanUpdate: (details) => widget.onDragHeader?.call(details.delta),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(5),
+                      child: Image.asset(
+                        'assets/branding/png/notchnook_icon_256.png',
+                        width: 20,
+                        height: 20,
+                        filterQuality: FilterQuality.medium,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'NotchNook settings',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.3,
+                    const SizedBox(width: 8),
+                    const Text(
+                      'NotchNook settings',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.3,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              IconButton(
-                icon: const Icon(Icons.close_rounded, size: 18),
-                color: const Color(0x99FFFFFF),
-                splashRadius: 14,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                onPressed: widget.onClose,
-              ),
-            ],
+                  ],
+                ),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      icon: const Icon(Icons.power_settings_new_rounded, size: 17),
+                      color: const Color(0xFFFF5252),
+                      tooltip: 'Shut down NotchNook',
+                      splashRadius: 14,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                      onPressed: () => _confirmShutdown(context),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      color: const Color(0x99FFFFFF),
+                      tooltip: 'Close settings',
+                      splashRadius: 14,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                      onPressed: widget.onClose,
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 6),
           // Tab bar with pink underline indicator matching Image 5
@@ -223,6 +247,57 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                       color: Color(0x99FFFFFF),
                     ),
                   ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        const Divider(color: Color(0x18FFFFFF), height: 1),
+        const SizedBox(height: 12),
+        // Shutdown NotchNook row
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4.0),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: const [
+                    Text(
+                      'Shut down NotchNook',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Text(
+                      'Completely close the notch overlay and exit the app',
+                      style: TextStyle(
+                        color: Color(0x88FFFFFF),
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0x22FF5252),
+                  foregroundColor: const Color(0xFFFF5252),
+                  elevation: 0,
+                  side: const BorderSide(color: Color(0x66FF5252), width: 0.8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () => _confirmShutdown(context),
+                icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+                label: const Text(
+                  'Shut Down',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -460,25 +535,25 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     Color accent,
   ) {
     return ListView(
-      padding: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.only(top: 6),
       children: [
         Center(
           child: Column(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(8),
                 child: Image.asset(
                   'assets/branding/png/notchnook_icon_256.png',
-                  width: 48,
-                  height: 48,
+                  width: 36,
+                  height: 36,
                 ),
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 6),
               const Text(
                 kAppName,
                 style: TextStyle(
                   color: Colors.white,
-                  fontSize: 15,
+                  fontSize: 14.5,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -487,12 +562,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 'Version $kAppVersion',
                 style: TextStyle(
                   color: Color(0x99FFFFFF),
-                  fontSize: 11.5,
+                  fontSize: 11,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 8),
               Container(
-                padding: const EdgeInsets.all(10),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                 decoration: BoxDecoration(
                   color: const Color(0x11FFFFFF),
                   borderRadius: BorderRadius.circular(8),
@@ -502,9 +577,28 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: Color(0xCCFFFFFF),
-                    fontSize: 11.5,
-                    height: 1.4,
+                    fontSize: 11,
+                    height: 1.35,
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              UpdateView(accent: accent),
+              const SizedBox(height: 14),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0x22FF5252),
+                  foregroundColor: const Color(0xFFFF5252),
+                  elevation: 0,
+                  side: const BorderSide(color: Color(0x66FF5252), width: 0.8),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                ),
+                onPressed: () => _confirmShutdown(context),
+                icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+                label: const Text(
+                  'Shut Down NotchNook',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
               ),
             ],
@@ -639,6 +733,71 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             inactiveThumbColor: const Color(0xFFDDDDDD),
             inactiveTrackColor: const Color(0xFF33333A),
             onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _confirmShutdown(BuildContext context) {
+    showDialog(
+      context: context,
+      barrierColor: const Color(0x66000000),
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1E1E26),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: Color(0x28FFFFFF), width: 0.8),
+        ),
+        titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+        contentPadding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+        actionsPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+        title: Row(
+          children: const [
+            Icon(Icons.power_settings_new_rounded, color: Color(0xFFFF5252), size: 20),
+            SizedBox(width: 8),
+            Text(
+              'Shut Down NotchNook?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+        content: const Text(
+          'Are you sure you want to quit NotchNook? This will close the notch overlay and all background services.',
+          style: TextStyle(
+            color: Color(0xCCFFFFFF),
+            fontSize: 12.5,
+            height: 1.4,
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text(
+              'Cancel',
+              style: TextStyle(color: Color(0x99FFFFFF), fontSize: 12.5),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF5252),
+              foregroundColor: Colors.white,
+              elevation: 0,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            ),
+            onPressed: () {
+              Navigator.of(ctx).pop();
+              TrayService.instance.quitApp();
+            },
+            child: const Text(
+              'Shut Down',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+            ),
           ),
         ],
       ),

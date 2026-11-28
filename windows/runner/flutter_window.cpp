@@ -25,6 +25,12 @@ int g_lyrics_top = 0;
 int g_lyrics_right = 0;
 int g_lyrics_bottom = 0;
 
+bool g_settings_visible = false;
+int g_settings_left = 0;
+int g_settings_top = 0;
+int g_settings_right = 0;
+int g_settings_bottom = 0;
+
 void UpdateClickThroughState() {
   if (!g_flutter_hwnd || !g_overlay_enabled) return;
 
@@ -38,8 +44,11 @@ void UpdateClickThroughState() {
   bool inside_lyrics = (!g_lyrics_locked) &&
                        (pt.x >= g_lyrics_left && pt.x <= g_lyrics_right &&
                         pt.y >= g_lyrics_top && pt.y <= g_lyrics_bottom);
+  bool inside_settings = g_settings_visible &&
+                         (pt.x >= g_settings_left && pt.x <= g_settings_right &&
+                          pt.y >= g_settings_top && pt.y <= g_settings_bottom);
 
-  bool should_be_interactive = inside_notch || inside_lyrics;
+  bool should_be_interactive = inside_notch || inside_lyrics || inside_settings;
 
   // Don't suddenly become transparent if the user is holding left button down (e.g. dragging)
   bool is_lbutton_down = (::GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
@@ -82,6 +91,7 @@ FlutterWindow::~FlutterWindow() {
     g_mouse_hook = nullptr;
   }
   g_overlay_enabled = false;
+  g_settings_visible = false;
   g_flutter_hwnd = nullptr;
 }
 
@@ -89,7 +99,10 @@ void FlutterWindow::SetOverlayHitTest(bool enabled, bool is_locked,
                                       double notch_l, double notch_t,
                                       double notch_r, double notch_b,
                                       double lyrics_l, double lyrics_t,
-                                      double lyrics_r, double lyrics_b) {
+                                      double lyrics_r, double lyrics_b,
+                                      bool settings_visible,
+                                      double settings_l, double settings_t,
+                                      double settings_r, double settings_b) {
   overlay_hit_test_enabled_ = enabled;
   lyrics_locked_ = is_locked;
   notch_left_ = notch_l;
@@ -100,8 +113,27 @@ void FlutterWindow::SetOverlayHitTest(bool enabled, bool is_locked,
   lyrics_top_ = lyrics_t;
   lyrics_right_ = lyrics_r;
   lyrics_bottom_ = lyrics_b;
+  settings_visible_ = settings_visible;
+  settings_left_ = settings_l;
+  settings_top_ = settings_t;
+  settings_right_ = settings_r;
+  settings_bottom_ = settings_b;
 
   SyncOverlayBounds();
+}
+
+void FlutterWindow::UpdateSettingsRect(double settings_l, double settings_t,
+                                       double settings_r, double settings_b,
+                                       bool visible) {
+  settings_left_ = settings_l;
+  settings_top_ = settings_t;
+  settings_right_ = settings_r;
+  settings_bottom_ = settings_b;
+  settings_visible_ = visible;
+
+  if (overlay_hit_test_enabled_) {
+    SyncOverlayBounds();
+  }
 }
 
 void FlutterWindow::UpdateLyricsRect(double lyrics_l, double lyrics_t,
@@ -156,6 +188,12 @@ void FlutterWindow::SyncOverlayBounds() {
   g_lyrics_right = static_cast<int>(std::ceil(lyrics_right_ * scale));
   g_lyrics_bottom = static_cast<int>(std::ceil(lyrics_bottom_ * scale));
 
+  g_settings_visible = settings_visible_;
+  g_settings_left = static_cast<int>(std::floor(settings_left_ * scale));
+  g_settings_top = static_cast<int>(std::floor(settings_top_ * scale));
+  g_settings_right = static_cast<int>(std::ceil(settings_right_ * scale));
+  g_settings_bottom = static_cast<int>(std::ceil(settings_bottom_ * scale));
+
   LONG_PTR ex_style = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
   if (!(ex_style & WS_EX_LAYERED)) {
     ::SetWindowLongPtr(hwnd, GWL_EXSTYLE, ex_style | WS_EX_LAYERED);
@@ -174,13 +212,17 @@ bool FlutterWindow::OnCreate() {
     return false;
   }
 
-  // The notch is an overlay, not an application window: keep it out of
-  // Alt+Tab and never let a click activate it (which would steal keyboard
-  // focus from whatever the user is working in).
   const HWND hwnd = GetHandle();
-  const LONG_PTR ex_style = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
-  ::SetWindowLongPtr(hwnd, GWL_EXSTYLE,
-                     ex_style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+  const wchar_t* cmd = ::GetCommandLineW();
+  bool is_multi_instance = (cmd && (wcsstr(cmd, L"--multi-instance") != nullptr));
+  if (!is_multi_instance) {
+    // The notch is an overlay, not an application window: keep it out of
+    // Alt+Tab and never let a click activate it (which would steal keyboard
+    // focus from whatever the user is working in).
+    const LONG_PTR ex_style = ::GetWindowLongPtr(hwnd, GWL_EXSTYLE);
+    ::SetWindowLongPtr(hwnd, GWL_EXSTYLE,
+                       ex_style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+  }
 
   RECT frame = GetClientArea();
 
@@ -235,8 +277,45 @@ bool FlutterWindow::OnCreate() {
             double lt = get_double("lyricsTop");
             double lr = get_double("lyricsRight");
             double lb = get_double("lyricsBottom");
+            bool settings_visible = get_bool("settingsVisible", false);
+            double sl = get_double("settingsLeft");
+            double st = get_double("settingsTop");
+            double sr = get_double("settingsRight");
+            double sb = get_double("settingsBottom");
 
-            SetOverlayHitTest(enabled, is_locked, nl, nt, nr, nb, ll, lt, lr, lb);
+            SetOverlayHitTest(enabled, is_locked, nl, nt, nr, nb, ll, lt, lr, lb,
+                              settings_visible, sl, st, sr, sb);
+          }
+          result->Success();
+        } else if (call.method_name() == "updateSettingsRect") {
+          const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+          if (args) {
+            auto get_double = [args](const std::string& key, double def = 0.0) -> double {
+              auto it = args->find(flutter::EncodableValue(key));
+              if (it != args->end()) {
+                if (std::holds_alternative<double>(it->second)) {
+                  return std::get<double>(it->second);
+                } else if (std::holds_alternative<int32_t>(it->second)) {
+                  return static_cast<double>(std::get<int32_t>(it->second));
+                } else if (std::holds_alternative<int64_t>(it->second)) {
+                  return static_cast<double>(std::get<int64_t>(it->second));
+                }
+              }
+              return def;
+            };
+            auto get_bool = [args](const std::string& key, bool def = true) -> bool {
+              auto it = args->find(flutter::EncodableValue(key));
+              if (it != args->end() && std::holds_alternative<bool>(it->second)) {
+                return std::get<bool>(it->second);
+              }
+              return def;
+            };
+            bool visible = get_bool("settingsVisible", true);
+            double sl = get_double("settingsLeft");
+            double st = get_double("settingsTop");
+            double sr = get_double("settingsRight");
+            double sb = get_double("settingsBottom");
+            UpdateSettingsRect(sl, st, sr, sb, visible);
           }
           result->Success();
         } else if (call.method_name() == "updateLyricsRect") {
@@ -295,6 +374,7 @@ void FlutterWindow::OnDestroy() {
     g_mouse_hook = nullptr;
   }
   g_overlay_enabled = false;
+  g_settings_visible = false;
   g_flutter_hwnd = nullptr;
 
   if (overlay_channel_) {

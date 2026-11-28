@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:palette_generator/palette_generator.dart';
+import 'package:palette_generator_master/palette_generator_master.dart';
 
 import '../domain/media_state.dart';
 import 'media_service.dart';
@@ -156,7 +156,7 @@ class WindowsMediaService implements MediaService {
   Future<void> _extractPalette(int hash, Uint8List bytes) async {
     Color? color;
     try {
-      final palette = await PaletteGenerator.fromImageProvider(
+      final palette = await PaletteGeneratorMaster.fromImageProvider(
         MemoryImage(bytes),
         size: const Size(96, 96),
         maximumColorCount: 8,
@@ -204,13 +204,29 @@ class WindowsMediaService implements MediaService {
   }
 
   @override
-  Future<void> play() => _invoke('play');
+  Future<void> play() async {
+    _state = _state.copyWith(isPlaying: true);
+    _stateController.add(_state);
+    _syncPositionTimer();
+    await _invoke('play');
+  }
 
   @override
-  Future<void> pause() => _invoke('pause');
+  Future<void> pause() async {
+    _state = _state.copyWith(isPlaying: false);
+    _stateController.add(_state);
+    _syncPositionTimer();
+    await _invoke('pause');
+  }
 
   @override
-  Future<void> togglePlayPause() => _invoke('togglePlayPause');
+  Future<void> togglePlayPause() async {
+    final nextPlaying = !_state.isPlaying;
+    _state = _state.copyWith(isPlaying: nextPlaying);
+    _stateController.add(_state);
+    _syncPositionTimer();
+    await _invoke('togglePlayPause');
+  }
 
   @override
   Future<void> next() => _invoke('next');

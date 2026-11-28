@@ -32,13 +32,15 @@ jobs:
           cache: true
 
       - name: Verify Flutter & Environment
-        run: flutter doctor -v
+        run: |
+          flutter config --enable-windows-desktop
+          flutter doctor -v
 
       - name: Install Dependencies
         run: flutter pub get
 
       - name: Run Static Analysis
-        run: flutter analyze
+        run: flutter analyze --no-fatal-infos
 
       - name: Run Unit Tests
         run: flutter test

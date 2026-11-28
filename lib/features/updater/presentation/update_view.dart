@@ -16,7 +16,6 @@ class UpdateView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(updateProvider);
     final notifier = ref.read(updateProvider.notifier);
-    final isFakeService = ref.watch(useFakeUpdateServiceProvider);
 
     return Container(
       width: double.infinity,
@@ -35,50 +34,19 @@ class UpdateView extends ConsumerWidget {
         children: [
           // Header Row
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(
-                    Icons.system_update_alt_rounded,
-                    size: 15,
-                    color: accent,
-                  ),
-                  const SizedBox(width: 6),
-                  const Text(
-                    'Software Update',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ],
+              Icon(
+                Icons.system_update_alt_rounded,
+                size: 15,
+                color: accent,
               ),
-              // Simulation / Live mode indicator
-              GestureDetector(
-                onTap: () {
-                  ref.read(useFakeUpdateServiceProvider.notifier).state =
-                      !isFakeService;
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: isFakeService
-                        ? const Color(0x33FFB300)
-                        : const Color(0x18FFFFFF),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    isFakeService ? 'Demo Mode' : 'GitHub Live',
-                    style: TextStyle(
-                      color: isFakeService
-                          ? const Color(0xFFFFD54F)
-                          : const Color(0x88FFFFFF),
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+              const SizedBox(width: 6),
+              const Text(
+                'Software Update',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ],

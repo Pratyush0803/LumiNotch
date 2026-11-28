@@ -1,16 +1,11 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../data/fake_update_service.dart';
 import '../data/github_update_service.dart';
 import '../data/update_service.dart';
 import '../domain/update_models.dart';
 
-/// Allows switching between live GitHub API and simulation in settings/demo.
-final useFakeUpdateServiceProvider = StateProvider<bool>((ref) => false);
-
 final updateServiceProvider = Provider<UpdateService>((ref) {
-  final useFake = ref.watch(useFakeUpdateServiceProvider);
-  return useFake ? FakeUpdateService() : GitHubUpdateService();
+  return GitHubUpdateService();
 });
 
 final updateProvider = NotifierProvider<UpdateNotifier, UpdateState>(

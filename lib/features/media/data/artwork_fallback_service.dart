@@ -12,7 +12,7 @@ class ArtworkFallbackService {
   static final ArtworkFallbackService instance = ArtworkFallbackService();
 
   final http.Client _client;
-  static const Duration _timeout = Duration(seconds: 4);
+  static const Duration _timeout = Duration(seconds: 6);
   static const Map<String, String> _headers = {
     'User-Agent': '$kAppName/$kAppVersion (https://github.com/notchnook)',
   };
@@ -65,13 +65,17 @@ class ArtworkFallbackService {
       final first = results.first;
       if (first is! Map<String, dynamic>) return null;
 
-      String? artworkUrl = first['artworkUrl100'] as String?;
-      if (artworkUrl == null || artworkUrl.isEmpty) return null;
+      final rawArtworkUrl = first['artworkUrl100'] as String?;
+      if (rawArtworkUrl == null || rawArtworkUrl.isEmpty) return null;
 
       // Request 600x600 high-res image instead of 100x100
-      artworkUrl = artworkUrl.replaceAll('100x100bb', '600x600bb');
+      final highResUrl = rawArtworkUrl.replaceAll('100x100bb', '600x600bb');
 
-      final imgRes = await _client.get(Uri.parse(artworkUrl), headers: _headers).timeout(_timeout);
+      var imgRes = await _client.get(Uri.parse(highResUrl), headers: _headers).timeout(_timeout);
+      if (imgRes.statusCode != 200 && rawArtworkUrl != highResUrl) {
+        imgRes = await _client.get(Uri.parse(rawArtworkUrl), headers: _headers).timeout(_timeout);
+      }
+
       if (imgRes.statusCode == 200 && imgRes.bodyBytes.isNotEmpty) {
         _cache[key] = imgRes.bodyBytes;
         return imgRes.bodyBytes;

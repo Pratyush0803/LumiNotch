@@ -125,7 +125,17 @@ class WindowsMediaService implements MediaService {
     Color? color = _state.dominantColor;
     bool needsPalette = false;
 
-    if (hash == 0) {
+    final trackKey = '$artist\u001f$title';
+    if (_customArtworkBytes != null && _customArtworkTrack == trackKey) {
+      // Use the verified online album artwork rather than browser icons
+      bytes = _customArtworkBytes;
+      color = _customDominantColor ?? _state.dominantColor;
+    } else if (isBrowser) {
+      // For browsers (Brave, Chrome, Edge), the GSMTC thumbnail is the browser executable icon.
+      // Filter out browser application icons; show vinyl fallback until real album art loads.
+      bytes = null;
+      color = null;
+    } else if (hash == 0) {
       bytes = null;
       color = null;
     } else if (hash != _state.artworkHash || bytes == null) {
@@ -171,6 +181,9 @@ class WindowsMediaService implements MediaService {
     }
   }
 
+  Uint8List? _customArtworkBytes;
+  Color? _customDominantColor;
+  String _customArtworkTrack = '';
   String _lastOnlineArtworkTrack = '';
 
   Future<void> _triggerArtworkFallback(String title, String artist) async {
@@ -183,9 +196,11 @@ class WindowsMediaService implements MediaService {
       artist: artist,
     );
     if (onlineBytes != null && onlineBytes.isNotEmpty && !_disposed) {
-      if (_state.title == title &&
-          (_state.artworkBytes == null || _state.artworkBytes!.length <= 4096)) {
-        final newHash = onlineBytes.length;
+      if (_state.title == title) {
+        final newHash = onlineBytes.length ^ onlineBytes[0];
+        _customArtworkBytes = onlineBytes;
+        _customArtworkTrack = trackKey;
+
         _state = _state.copyWith(
           artworkBytes: onlineBytes,
           artworkHash: newHash,
@@ -213,6 +228,9 @@ class WindowsMediaService implements MediaService {
 
     // Discard if the service was disposed or the artwork changed meanwhile.
     if (_disposed || _state.artworkHash != hash) return;
+    if (_customArtworkBytes != null && _customArtworkTrack == '${_state.artist}\u001f${_state.title}') {
+      _customDominantColor = color;
+    }
     if (color == _state.dominantColor) return;
 
     _state = color == null

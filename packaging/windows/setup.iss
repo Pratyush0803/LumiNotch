@@ -1,7 +1,7 @@
 ; Inno Setup Script for NotchNook Windows Installer
 #define MyAppName "NotchNook"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.0"
+  #define MyAppVersion "1.0.1"
 #endif
 #define MyAppPublisher "Pratyush0803"
 #define MyAppURL "https://github.com/Pratyush0803/NotchNook"

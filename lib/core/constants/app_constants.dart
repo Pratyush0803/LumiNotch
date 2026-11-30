@@ -5,10 +5,10 @@ import '../../features/notch/state/notch_mode.dart';
 /// As per requirements: "APP_NAME = NotchNook. Use this single constant everywhere:
 /// window title, tray tooltip, executable and bundle name, package name, settings header,
 /// and the launch-at-startup entry."
-const String kAppName = 'NotchNook';
+const String kAppName = 'LumiNotch';
 
 /// App version used in network User-Agent strings. Keep in sync with pubspec.yaml.
-const String kAppVersion = '1.0.1';
+const String kAppVersion = '1.1.0';
 
 /// Notch and Nook dimensional states.
 /// All sizes go through [sizeFor] and [radiusFor] using [scaleFactor] (60% to 120%).
@@ -19,14 +19,15 @@ class NotchDimensions {
   static const double maxScale = 1.6;
 
   /// Original minimal idle pill dimensions (only camera hardware pill, no content)
-  static const double idleWidth = 160.0;
-  static const double idleHeight = 34.0;
-  static const double idleRadiusValue = 16.0;
+  static const double idleWidth = 85.0;
+  static const double idleHeight = 36.0;
+  static const double idleRadiusValue = 18.0;
   static const Radius idleBottomRadius = Radius.circular(idleRadiusValue);
   static const Size idleSize = Size(idleWidth, idleHeight);
 
   /// Original richer closed notch dimensions (camera pill + left/right status slots)
   static const double richIdleWidth = 220.0;
+  static const double singleSlotIdleWidth = 115.0;
   static const double richIdleHeight = 36.0;
   static const double richIdleRadiusValue = 18.0;
   static const Radius richIdleBottomRadius = Radius.circular(richIdleRadiusValue);
@@ -91,6 +92,7 @@ class NotchDimensions {
   static Size sizeFor(
     NotchMode mode, {
     double scale = 1.0,
+    int? activeSlots,
     bool hasClosedContent = true,
   }) {
     final factor = scale.clamp(minScale, maxScale);
@@ -98,9 +100,18 @@ class NotchDimensions {
       case NotchMode.hidden:
         return Size(sliverWidth * factor, sliverHeight * factor);
       case NotchMode.idle:
-        final w = (hasClosedContent ? richIdleWidth : idleWidth) * factor;
-        final h = (hasClosedContent ? richIdleHeight : idleHeight) * factor;
-        return Size(w, h);
+        double baseW;
+        if (activeSlots != null) {
+          baseW = activeSlots >= 2
+              ? richIdleWidth
+              : (activeSlots == 1 ? singleSlotIdleWidth : idleWidth);
+        } else {
+          baseW = hasClosedContent ? richIdleWidth : idleWidth;
+        }
+        final double baseH = (activeSlots != null ? activeSlots > 0 : hasClosedContent)
+            ? richIdleHeight
+            : idleHeight;
+        return Size(baseW * factor, baseH * factor);
       case NotchMode.hoverPeek:
         return Size(hoverPeekWidth * factor, hoverPeekHeight * factor);
       case NotchMode.compact:
@@ -116,6 +127,7 @@ class NotchDimensions {
   static Radius radiusFor(
     NotchMode mode, {
     double scale = 1.0,
+    int? activeSlots,
     bool hasClosedContent = true,
   }) {
     final factor = scale.clamp(minScale, maxScale);
@@ -123,7 +135,8 @@ class NotchDimensions {
       case NotchMode.hidden:
         return Radius.circular(sliverRadiusValue * factor);
       case NotchMode.idle:
-        final r = (hasClosedContent ? richIdleRadiusValue : idleRadiusValue) * factor;
+        final bool hasContent = activeSlots != null ? (activeSlots > 0) : hasClosedContent;
+        final r = (hasContent ? richIdleRadiusValue : idleRadiusValue) * factor;
         return Radius.circular(r);
       case NotchMode.hoverPeek:
         return Radius.circular(hoverPeekRadiusValue * factor);

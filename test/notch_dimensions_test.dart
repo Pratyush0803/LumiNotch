@@ -21,6 +21,23 @@ void main() {
       expect(minIdle.width, equals(NotchDimensions.idleWidth));
       expect(minIdle.height, equals(NotchDimensions.idleHeight));
 
+      final singleIdle = NotchDimensions.sizeFor(
+        NotchMode.idle,
+        scale: 1.0,
+        activeSlots: 1,
+      );
+      expect(singleIdle.width, equals(NotchDimensions.singleSlotIdleWidth));
+      expect(singleIdle.height, equals(NotchDimensions.richIdleHeight));
+
+      final zeroSlotIdle = NotchDimensions.sizeFor(
+        NotchMode.idle,
+        scale: 1.0,
+        activeSlots: 0,
+      );
+      expect(zeroSlotIdle.width, equals(85.0));
+      expect(singleIdle.width, equals(NotchDimensions.singleSlotIdleWidth));
+      expect(richIdle.width, equals(220.0));
+
       final compact = NotchDimensions.sizeFor(NotchMode.compact, scale: 1.0);
       expect(compact.width, equals(NotchDimensions.compactWidth));
       expect(compact.height, equals(NotchDimensions.compactHeight));

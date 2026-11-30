@@ -150,6 +150,19 @@ void main() {
         DateMode.fromString(null, DateMode.day),
         equals(DateMode.day),
       );
+
+      expect(
+        VisualizerStyle.fromString('wave', VisualizerStyle.mirror),
+        equals(VisualizerStyle.wave),
+      );
+      expect(
+        VisualizerStyle.fromString('invalid', VisualizerStyle.mirror),
+        equals(VisualizerStyle.mirror),
+      );
+      expect(
+        VisualizerStyle.fromString(null, VisualizerStyle.pulse),
+        equals(VisualizerStyle.pulse),
+      );
     });
 
     test('recommendedScaleForDisplayWidth calculates optimal scales for various displays', () {

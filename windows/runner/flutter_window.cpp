@@ -7,6 +7,7 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "media_manager.h"
+#include "audio_capture_manager.h"
 
 namespace {
 
@@ -233,6 +234,7 @@ bool FlutterWindow::OnCreate() {
   }
   RegisterPlugins(flutter_controller_->engine());
   MediaManager::RegisterWithMessenger(flutter_controller_->engine()->messenger(), GetHandle());
+  notchnook::AudioCaptureManager::RegisterWithMessenger(flutter_controller_->engine()->messenger(), GetHandle());
 
   auto messenger = flutter_controller_->engine()->messenger();
   overlay_channel_ =
@@ -368,6 +370,7 @@ bool FlutterWindow::OnCreate() {
 
 void FlutterWindow::OnDestroy() {
   MediaManager::Shutdown();
+  notchnook::AudioCaptureManager::Shutdown();
 
   if (g_mouse_hook) {
     ::UnhookWindowsHookEx(g_mouse_hook);
@@ -446,6 +449,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       return MA_NOACTIVATE;
     case kMediaUpdateMessage:
       MediaManager::OnMediaUpdate();
+      return 0;
+    case kAudioVisualizerUpdateMessage:
+      notchnook::AudioCaptureManager::OnAudioVisualizerUpdate();
       return 0;
   }
 

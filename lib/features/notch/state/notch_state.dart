@@ -51,18 +51,25 @@ class NotchNotifier extends StateNotifier<NotchState> {
   void setMode(
     NotchMode mode, {
     double scale = 1.0,
+    int? activeSlots,
     bool hasClosedContent = true,
+    Size? customSize,
+    Radius? customRadius,
   }) {
-    final targetSize = NotchDimensions.sizeFor(
-      mode,
-      scale: scale,
-      hasClosedContent: hasClosedContent,
-    );
-    final targetRadius = NotchDimensions.radiusFor(
-      mode,
-      scale: scale,
-      hasClosedContent: hasClosedContent,
-    );
+    final targetSize = customSize ??
+        NotchDimensions.sizeFor(
+          mode,
+          scale: scale,
+          activeSlots: activeSlots,
+          hasClosedContent: hasClosedContent,
+        );
+    final targetRadius = customRadius ??
+        NotchDimensions.radiusFor(
+          mode,
+          scale: scale,
+          activeSlots: activeSlots,
+          hasClosedContent: hasClosedContent,
+        );
     state = state.copyWith(
       mode: mode,
       currentSize: targetSize,

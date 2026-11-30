@@ -18,8 +18,8 @@ class FakeUpdateService implements UpdateService {
         'In-app GitHub Releases auto-updater',
         'Bug fixes and speed improvements',
       ],
-      downloadUrl: 'https://github.com/Pratyush0803/NotchNook/releases',
-      assetName: 'NotchNook-Windows-x64.zip',
+      downloadUrl: 'https://github.com/Pratyush0803/LumiNotch/releases',
+      assetName: 'LumiNotch-Windows-x64.zip',
     );
   }
 

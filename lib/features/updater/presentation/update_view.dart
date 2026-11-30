@@ -75,7 +75,7 @@ class UpdateView extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Text(
-                  'NotchNook is up to date',
+                  '$kAppName is up to date',
                   style: TextStyle(
                     color: Colors.white,
                     fontSize: 12,

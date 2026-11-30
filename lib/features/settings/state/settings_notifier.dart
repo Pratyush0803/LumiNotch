@@ -61,7 +61,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           ClosedSlotType.clockDate,
         ),
         batteryShowPercentage:
-            prefs.getBool('setting_battery_show_percent') ?? true,
+        prefs.getBool('setting_battery_show_percent') ?? true,
         clockFormat: ClockFormat.fromString(
           prefs.getString('setting_clock_format'),
           ClockFormat.h12,
@@ -71,7 +71,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           DateMode.day,
         ),
         clockShowSeconds:
-            prefs.getBool('setting_clock_show_seconds') ?? false,
+        prefs.getBool('setting_clock_show_seconds') ?? false,
         notchScale: prefs.getInt('setting_notch_scale') ?? 100,
         targetDisplay: prefs.getString('setting_target_display') ?? 'primary',
         weatherEnabled: prefs.getBool('setting_weather_enabled') ?? false,
@@ -80,6 +80,10 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         weatherLon: prefs.getDouble('setting_weather_lon') ?? 0.0,
         weatherUnit: prefs.getString('setting_weather_unit') ?? 'celsius',
         showAudioDevice: prefs.getBool('setting_show_audio_device') ?? true,
+        visualizerStyle: VisualizerStyle.fromString(
+          prefs.getString('setting_visualizer_style'),
+          VisualizerStyle.mirror,
+        ),
       ).sanitized();
 
       _persisted = loaded;
@@ -190,6 +194,13 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         );
       }
 
+      if (current.visualizerStyle != previous.visualizerStyle) {
+        await prefs.setString(
+          'setting_visualizer_style',
+          current.visualizerStyle.name,
+        );
+      }
+
       // Registry write only when the toggle really changed.
       if (current.launchAtStartup != previous.launchAtStartup) {
         if (current.launchAtStartup) {
@@ -217,6 +228,9 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
   Future<void> setNotchScale(int scale) =>
       updateSettings(state.copyWith(notchScale: scale));
 
+  Future<void> setVisualizerStyle(VisualizerStyle style) =>
+      updateSettings(state.copyWith(visualizerStyle: style));
+
   @override
   void dispose() {
     _saveTimer?.cancel();
@@ -225,6 +239,6 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 }
 
 final settingsProvider =
-    StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
+StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
   return SettingsNotifier();
 });

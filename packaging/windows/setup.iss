@@ -1,11 +1,11 @@
-; Inno Setup Script for NotchNook Windows Installer
-#define MyAppName "NotchNook"
+; Inno Setup Script for LumiNotch Windows Installer
+#define MyAppName "LumiNotch"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.0.1"
+  #define MyAppVersion "1.1.0"
 #endif
 #define MyAppPublisher "Pratyush0803"
-#define MyAppURL "https://github.com/Pratyush0803/NotchNook"
-#define MyAppExeName "NotchNook.exe"
+#define MyAppURL "https://github.com/Pratyush0803/LumiNotch"
+#define MyAppExeName "LumiNotch.exe"
 #ifndef SourceDir
   #define SourceDir "..\..\build\windows\x64\runner\Release"
 #endif
@@ -29,7 +29,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir={#OutputDir}
-OutputBaseFilename=NotchNook-Setup
+OutputBaseFilename=LumiNotch-Setup
 SetupIconFile={#IconFile}
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
@@ -41,7 +41,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-Name: "startupicon"; Description: "Launch NotchNook automatically when Windows starts"; GroupDescription: "Startup options:"
+Name: "startupicon"; Description: "Launch LumiNotch automatically when Windows starts"; GroupDescription: "Startup options:"
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs

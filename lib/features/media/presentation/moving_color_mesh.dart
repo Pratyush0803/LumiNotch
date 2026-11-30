@@ -35,7 +35,7 @@ class _MovingColorMeshState extends State<MovingColorMesh>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 8),
+      duration: const Duration(seconds: 14),
     );
     if (widget.isPlaying) {
       _controller.repeat();
@@ -62,23 +62,31 @@ class _MovingColorMeshState extends State<MovingColorMesh>
 
   @override
   Widget build(BuildContext context) {
-    return RepaintBoundary(
-      child: ClipRRect(
-        borderRadius: widget.borderRadius ?? BorderRadius.zero,
-        child: AnimatedBuilder(
-          animation: _controller,
-          builder: (context, _) {
-            return CustomPaint(
-              painter: _MeshGradientPainter(
-                baseColor: widget.baseColor,
-                progress: _controller.value,
-                intensity: widget.intensity,
-              ),
-              child: widget.child,
-            );
-          },
-        ),
-      ),
+    return TweenAnimationBuilder<Color?>(
+      tween: ColorTween(end: widget.baseColor),
+      duration: const Duration(milliseconds: 700),
+      curve: Curves.easeInOutCubic,
+      builder: (context, animatedColor, child) {
+        return RepaintBoundary(
+          child: ClipRRect(
+            borderRadius: widget.borderRadius ?? BorderRadius.zero,
+            child: AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) {
+                return CustomPaint(
+                  painter: _MeshGradientPainter(
+                    baseColor: animatedColor ?? widget.baseColor,
+                    progress: _controller.value,
+                    intensity: widget.intensity,
+                  ),
+                  child: child,
+                );
+              },
+            ),
+          ),
+        );
+      },
+      child: widget.child,
     );
   }
 }
@@ -131,15 +139,15 @@ class _MeshGradientPainter extends CustomPainter {
     final basePaint = Paint()..color = cDark;
     canvas.drawRect(Rect.fromLTWH(0, 0, w, h), basePaint);
 
-    // 2. Liquid moving focal points
+    // 2. Liquid moving focal points (Exact integer harmonics: 1t and 2t for seamless, infinite looping)
     final t = progress * 2 * math.pi;
 
     // Lobe 1 (Primary vibrant wave)
     final p1 = Offset(
-      w * (0.28 + 0.22 * math.sin(t)),
-      h * (0.35 + 0.25 * math.cos(t * 0.8)),
+      w * (0.35 + 0.22 * math.sin(t)),
+      h * (0.45 + 0.25 * math.cos(t)),
     );
-    final r1 = math.max(w, h) * (0.75 + 0.15 * math.sin(t * 1.2));
+    final r1 = math.max(w, h) * (0.75 + 0.15 * math.sin(2 * t));
     final paint1 = Paint()
       ..shader = RadialGradient(
         center: Alignment(
@@ -158,10 +166,10 @@ class _MeshGradientPainter extends CustomPainter {
 
     // Lobe 2 (Harmonic color wave shifted by ~38 deg)
     final p2 = Offset(
-      w * (0.75 + 0.18 * math.cos(t * 0.9 + 1.2)),
-      h * (0.65 + 0.22 * math.sin(t * 1.1 + 0.5)),
+      w * (0.65 + 0.22 * math.cos(t + 0.8)),
+      h * (0.55 + 0.22 * math.sin(t + 0.8)),
     );
-    final r2 = math.max(w, h) * (0.70 + 0.15 * math.cos(t * 0.7));
+    final r2 = math.max(w, h) * (0.70 + 0.15 * math.cos(2 * t + 0.4));
     final paint2 = Paint()
       ..shader = RadialGradient(
         center: Alignment(
@@ -180,10 +188,10 @@ class _MeshGradientPainter extends CustomPainter {
 
     // Lobe 3 (Deep ambient wave shifted by -30 deg)
     final p3 = Offset(
-      w * (0.50 + 0.25 * math.sin(t * 0.7 + 2.0)),
-      h * (0.80 + 0.18 * math.cos(t * 1.3 + 1.0)),
+      w * (0.50 + 0.20 * math.sin(t + 2.0)),
+      h * (0.65 + 0.20 * math.cos(t + 1.2)),
     );
-    final r3 = math.max(w, h) * 0.65;
+    final r3 = math.max(w, h) * (0.65 + 0.10 * math.sin(2 * t + 1.0));
     final paint3 = Paint()
       ..shader = RadialGradient(
         center: Alignment(

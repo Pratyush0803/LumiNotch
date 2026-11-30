@@ -8,7 +8,7 @@ import '../../../core/constants/app_constants.dart';
 import '../domain/update_models.dart';
 import 'update_service.dart';
 
-/// Production updater targeting GitHub Releases for https://github.com/Pratyush0803/NotchNook.
+/// Production updater targeting GitHub Releases for https://github.com/Pratyush0803/LumiNotch.
 class GitHubUpdateService implements UpdateService {
   final String owner;
   final String repo;
@@ -16,7 +16,7 @@ class GitHubUpdateService implements UpdateService {
 
   GitHubUpdateService({
     this.owner = 'Pratyush0803',
-    this.repo = 'NotchNook',
+    this.repo = 'LumiNotch',
     http.Client? client,
   }) : _client = client ?? http.Client();
 
@@ -86,8 +86,8 @@ class GitHubUpdateService implements UpdateService {
           ? (selectedAsset['size'] as int? ?? 0)
           : 0;
       final assetName = selectedAsset != null
-          ? (selectedAsset['name'] as String? ?? 'NotchNook-Windows-x64.zip')
-          : 'NotchNook-Windows-x64.zip';
+          ? (selectedAsset['name'] as String? ?? 'LumiNotch-Windows-x64.zip')
+          : 'LumiNotch-Windows-x64.zip';
       final publishedAt = data['published_at'] != null
           ? DateTime.tryParse(data['published_at'] as String)
           : null;
@@ -112,14 +112,14 @@ class GitHubUpdateService implements UpdateService {
       throw Exception('No download URL available for update asset');
     }
 
-    final tempDir = Directory('${Directory.systemTemp.path}/NotchNook_Updates');
+    final tempDir = Directory('${Directory.systemTemp.path}/LumiNotch_Updates');
     if (!tempDir.existsSync()) {
       tempDir.createSync(recursive: true);
     }
 
     final fileName = info.assetName.isNotEmpty
         ? info.assetName
-        : 'NotchNook-${info.version}.zip';
+        : 'LumiNotch-${info.version}.zip';
     final targetFile = File('${tempDir.path}/$fileName');
     _downloadedFile = targetFile;
 
@@ -182,7 +182,7 @@ class GitHubUpdateService implements UpdateService {
     await Future<void>.delayed(const Duration(milliseconds: 300));
 
     final extractDir = Directory(
-      '${Directory.systemTemp.path}/NotchNook_Staging_${info.version}',
+      '${Directory.systemTemp.path}/LumiNotch_Staging_${info.version}',
     );
     if (extractDir.existsSync()) {
       extractDir.deleteSync(recursive: true);
@@ -233,7 +233,7 @@ class GitHubUpdateService implements UpdateService {
 
     if (Platform.isWindows && staging != null && staging.existsSync()) {
       // Create a small self-deleting batch script to replace files and restart app
-      final batchFile = File('${Directory.systemTemp.path}/notchnook_update.bat');
+      final batchFile = File('${Directory.systemTemp.path}/luminotch_update.bat');
       final script = '''
 @echo off
 timeout /t 1 /nobreak > nul

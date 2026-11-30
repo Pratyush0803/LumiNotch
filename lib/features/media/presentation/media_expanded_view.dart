@@ -5,11 +5,12 @@ import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/window/tray_service.dart';
 import '../../lyrics/presentation/lyrics_view.dart';
+import '../../settings/state/settings_notifier.dart';
+import '../data/audio_spectrum_service.dart';
 import '../domain/media_state.dart';
 import '../state/media_notifier.dart';
 import 'audio_visualizer.dart';
 import 'media_progress_bar.dart';
-import 'moving_color_mesh.dart';
 import 'music_banner.dart';
 
 class MediaExpandedView extends StatefulWidget {
@@ -51,13 +52,9 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onDoubleTap: widget.onCollapse,
-      child: MovingColorMesh(
-        baseColor: accent,
-        isPlaying: widget.media.isPlaying,
-        intensity: 0.50,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Column(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Column(
             children: [
               // Header matching Images 3 & 4: [● NotchNook] [♫ Playing | 🎤 Lyrics] [⚙ ^]
               if (_confirmingShutdown)
@@ -81,7 +78,7 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                       ),
                       const SizedBox(width: 6),
                       const Text(
-                        'Shut down NotchNook?',
+                        'Shut down $kAppName?',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 11.5,
@@ -130,171 +127,170 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                  // Left: Pink accent dot + NotchNook
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(width: 7),
-                      const Text(
-                        kAppName,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                    ],
-                  ),
-                  // Center: Segmented pills [ ♫ Playing | 🎤 Lyrics ]
-                  Container(
-                    padding: const EdgeInsets.all(2.5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E1E24),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: const Color(0x18FFFFFF),
-                        width: 0.8,
-                      ),
-                    ),
-                    child: Row(
+                    // Left: Pink accent dot + NotchNook
+                    Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        GestureDetector(
-                          onTap: () => setState(() => _showLyrics = false),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: !_showLyrics
-                                  ? const Color(0xFF2E2E38)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.album_rounded,
-                                  size: 12,
-                                  color: !_showLyrics
-                                      ? Colors.white
-                                      : AppColors.textSecondary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Playing',
-                                  style: TextStyle(
-                                    color: !_showLyrics
-                                        ? Colors.white
-                                        : AppColors.textSecondary,
-                                    fontSize: 11,
-                                    fontWeight: !_showLyrics
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        GestureDetector(
-                          onTap: () => setState(() => _showLyrics = true),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10, vertical: 4),
-                            decoration: BoxDecoration(
-                              color: _showLyrics
-                                  ? const Color(0xFF2E2E38)
-                                  : Colors.transparent,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.mic_none_rounded,
-                                  size: 12,
-                                  color: _showLyrics
-                                      ? Colors.white
-                                      : AppColors.textSecondary,
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  'Lyrics',
-                                  style: TextStyle(
-                                    color: _showLyrics
-                                        ? Colors.white
-                                        : AppColors.textSecondary,
-                                    fontSize: 11,
-                                    fontWeight: _showLyrics
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
-                                ),
-                              ],
-                            ),
+                        const SizedBox(width: 7),
+                        const Text(
+                          kAppName,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -0.2,
                           ),
                         ),
                       ],
                     ),
-                  ),
-                  // Right: Shut down + Settings gear + collapse chevron
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: 'Shut down NotchNook',
-                        icon: const Icon(Icons.power_settings_new_rounded, size: 15),
-                        color: const Color(0x88FFFFFF),
-                        hoverColor: const Color(0x22FF5252),
-                        splashRadius: 14,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 24, minHeight: 24),
-                        onPressed: () =>
-                            setState(() => _confirmingShutdown = true),
+                    // Center: Segmented pills [ ♫ Playing | 🎤 Lyrics ]
+                    Container(
+                      padding: const EdgeInsets.all(2.5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1E24),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: const Color(0x18FFFFFF),
+                          width: 0.8,
+                        ),
                       ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        tooltip: 'Settings',
-                        icon: const Icon(Icons.settings_outlined, size: 16),
-                        color: AppColors.textSecondary,
-                        splashRadius: 14,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 24, minHeight: 24),
-                        onPressed: widget.onOpenSettings,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            onTap: () => setState(() => _showLyrics = false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: !_showLyrics
+                                    ? const Color(0xFF2E2E38)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.album_rounded,
+                                    size: 12,
+                                    color: !_showLyrics
+                                        ? Colors.white
+                                        : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Playing',
+                                    style: TextStyle(
+                                      color: !_showLyrics
+                                          ? Colors.white
+                                          : AppColors.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: !_showLyrics
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: () => setState(() => _showLyrics = true),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 10, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: _showLyrics
+                                    ? const Color(0xFF2E2E38)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.mic_none_rounded,
+                                    size: 12,
+                                    color: _showLyrics
+                                        ? Colors.white
+                                        : AppColors.textSecondary,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Lyrics',
+                                    style: TextStyle(
+                                      color: _showLyrics
+                                          ? Colors.white
+                                          : AppColors.textSecondary,
+                                      fontSize: 11,
+                                      fontWeight: _showLyrics
+                                          ? FontWeight.w600
+                                          : FontWeight.w400,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 2),
-                      IconButton(
-                        tooltip: 'Collapse',
-                        icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
-                        color: AppColors.textSecondary,
-                        splashRadius: 14,
-                        padding: EdgeInsets.zero,
-                        constraints:
-                            const BoxConstraints(minWidth: 24, minHeight: 24),
-                        onPressed: widget.onCollapse,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    // Right: Shut down + Settings gear + collapse chevron
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: 'Shut down $kAppName',
+                          icon: const Icon(Icons.power_settings_new_rounded, size: 15),
+                          color: const Color(0x88FFFFFF),
+                          hoverColor: const Color(0x22FF5252),
+                          splashRadius: 14,
+                          padding: EdgeInsets.zero,
+                          constraints:
+                          const BoxConstraints(minWidth: 24, minHeight: 24),
+                          onPressed: () =>
+                              setState(() => _confirmingShutdown = true),
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          tooltip: 'Settings',
+                          icon: const Icon(Icons.settings_outlined, size: 16),
+                          color: AppColors.textSecondary,
+                          splashRadius: 14,
+                          padding: EdgeInsets.zero,
+                          constraints:
+                          const BoxConstraints(minWidth: 24, minHeight: 24),
+                          onPressed: widget.onOpenSettings,
+                        ),
+                        const SizedBox(width: 2),
+                        IconButton(
+                          tooltip: 'Collapse',
+                          icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
+                          color: AppColors.textSecondary,
+                          splashRadius: 14,
+                          padding: EdgeInsets.zero,
+                          constraints:
+                          const BoxConstraints(minWidth: 24, minHeight: 24),
+                          onPressed: widget.onCollapse,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               const SizedBox(height: 6),
               Expanded(
                 child: _showLyrics
                     ? LyricsView(
-                        accentColor: accent,
-                        onToggleFloatingLyrics: widget.onToggleFloatingLyrics,
-                      )
+                  accentColor: accent,
+                  onToggleFloatingLyrics: widget.onToggleFloatingLyrics,
+                )
                     : _buildPlayerView(accent),
               ),
             ],
           ),
         ),
-      ),
-    );
+      );
   }
 
   Widget _buildPlayerView(Color accent) {
@@ -342,11 +338,16 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                             ),
                           ),
                           const SizedBox(width: 8),
-                          AudioVisualizer(
-                            isPlaying: widget.media.isPlaying,
-                            barColor: accent,
-                            height: 13,
-                            barWidth: 2.2,
+                          Consumer(
+                            builder: (context, ref, _) => AudioVisualizer(
+                              isPlaying: widget.media.isPlaying,
+                              barColor: accent,
+                              height: 13,
+                              barWidth: 2.2,
+                              style: ref.watch(settingsProvider
+                                  .select((s) => s.visualizerStyle)),
+                              spectrum: AudioSpectrumService.instance.spectrum,
+                            ),
                           ),
                         ],
                       ),
@@ -354,8 +355,8 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                       Text(
                         widget.media.artist.isNotEmpty
                             ? (widget.media.album.isNotEmpty
-                                ? '${widget.media.artist} — ${widget.media.album}'
-                                : widget.media.artist)
+                            ? '${widget.media.artist} — ${widget.media.album}'
+                            : widget.media.artist)
                             : 'Play music on Spotify, Apple Music, or Browser',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -390,7 +391,7 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                             splashRadius: 14,
                             padding: EdgeInsets.zero,
                             constraints:
-                                const BoxConstraints(minWidth: 26, minHeight: 26),
+                            const BoxConstraints(minWidth: 26, minHeight: 26),
                             onPressed: () {},
                           ),
                           IconButton(
@@ -400,7 +401,7 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                             splashRadius: 16,
                             padding: EdgeInsets.zero,
                             constraints:
-                                const BoxConstraints(minWidth: 28, minHeight: 28),
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
                             onPressed: widget.onPrevious,
                           ),
                           GestureDetector(
@@ -435,7 +436,7 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                             splashRadius: 16,
                             padding: EdgeInsets.zero,
                             constraints:
-                                const BoxConstraints(minWidth: 28, minHeight: 28),
+                            const BoxConstraints(minWidth: 28, minHeight: 28),
                             onPressed: widget.onNext,
                           ),
                           IconButton(
@@ -445,7 +446,7 @@ class _MediaExpandedViewState extends State<MediaExpandedView> {
                             splashRadius: 14,
                             padding: EdgeInsets.zero,
                             constraints:
-                                const BoxConstraints(minWidth: 26, minHeight: 26),
+                            const BoxConstraints(minWidth: 26, minHeight: 26),
                             onPressed: () {},
                           ),
                         ],

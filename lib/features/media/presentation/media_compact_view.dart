@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../settings/state/settings_notifier.dart';
+import '../data/audio_spectrum_service.dart';
 import '../domain/media_state.dart';
 import 'audio_visualizer.dart';
 import 'music_banner.dart';
 
-class MediaCompactView extends StatelessWidget {
+class MediaCompactView extends ConsumerWidget {
   final MediaState media;
   final VoidCallback onTogglePlayPause;
 
@@ -15,7 +18,9 @@ class MediaCompactView extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final vizStyle =
+    ref.watch(settingsProvider.select((s) => s.visualizerStyle));
     final accent = AppColors.ensureVisibleAccent(
       media.dominantColor ?? AppColors.accentDefault,
     );
@@ -72,6 +77,8 @@ class MediaCompactView extends StatelessWidget {
                 barColor: accent,
                 height: 14,
                 barWidth: 2.5,
+                style: vizStyle,
+                spectrum: AudioSpectrumService.instance.spectrum,
               ),
             ),
           ),

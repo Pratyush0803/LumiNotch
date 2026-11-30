@@ -1,13 +1,13 @@
 <div align="center">
 
-  <img src="assets/branding/png/notchnook_icon_256.png" width="96" height="96" alt="NotchNook Logo" />
+  <img src="assets/branding/png/notchnook_icon_256.png" width="96" height="96" alt="LumiNotch Logo" />
 
-  # NotchNook
+  # LumiNotch
 
   **A macOS-style Dynamic Notch & Dynamic Island experience for the Windows desktop.**
 
-  [![Build & Release](https://github.com/Pratyush0803/NotchNook/actions/workflows/release.yml/badge.svg)](https://github.com/Pratyush0803/NotchNook/actions/workflows/release.yml)
-  [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white)](https://github.com/Pratyush0803/NotchNook)
+  [![Build & Release](https://github.com/Pratyush0803/LumiNotch/actions/workflows/release.yml/badge.svg)](https://github.com/Pratyush0803/LumiNotch/actions/workflows/release.yml)
+  [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?logo=windows&logoColor=white)](https://github.com/Pratyush0803/LumiNotch)
   [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
   [![Native C++/WinRT](https://img.shields.io/badge/Native-C%2B%2B%20%2F%20WinRT-00599C?logo=c%2B%2B&logoColor=white)](https://learn.microsoft.com/en-us/windows/uwp/cpp-and-winrt-apis/)
   [![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
@@ -18,7 +18,7 @@
 
 ## 🌟 Overview
 
-**NotchNook** brings the fluid, interactive Dynamic Notch from macOS directly to Windows 10 and 11. Anchored to the top-center of your display, it gracefully morphs between a sleek hardware pill, an information-rich status HUD, an edge-faded scrolling lyric monitor, and a fully featured media playback nook.
+**LumiNotch** brings the fluid, interactive Dynamic Notch from macOS directly to Windows 10 and 11. Anchored to the top-center of your display, it gracefully morphs between a sleek hardware pill, an information-rich status HUD, an edge-faded scrolling lyric monitor, and a fully featured media playback nook.
 
 There is no standard window frame, titlebar, or taskbar icon—the Notch itself is the entire app, floating seamlessly above your desktop and configured through a clean tray menu and settings panel.
 
@@ -81,7 +81,7 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
   - Click-through by default so your mouse clicks pass straight through to background apps.
   - Unlock mode lets you drag and reposition the lyrics anywhere on screen.
 - **In-App Auto-Updater**:
-  - Directly queries GitHub Releases (`Pratyush0803/NotchNook`).
+  - Directly queries GitHub Releases (`Pratyush0803/LumiNotch`).
   - Resumable chunked file streaming with live speed (`MB/s`) and dynamic ETA calculations.
   - One-click installer extraction and automatic app restart.
   - Built-in simulation toggle ("Demo Mode") for testing all update UI states without an active release.
@@ -96,12 +96,12 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
 ## 🚀 Installation & Download
 
 ### Prebuilt Binary (Recommended)
-1. Head to the **[Releases](https://github.com/Pratyush0803/NotchNook/releases)** tab.
-2. Download the latest `NotchNook-Windows-x64.zip`.
-3. Extract the `.zip` archive into any folder.
-4. Run `NotchNook.exe`.
+1. Head to the **[Releases](https://github.com/Pratyush0803/LumiNotch/releases)** tab.
+2. Download the latest `LumiNotch-Windows-x64.zip` or `LumiNotch-Setup.exe`.
+3. Extract the archive or run the setup installer.
+4. Run `LumiNotch.exe`.
 
-> **Tip**: Right-click the system tray icon or double-click the notch to open **Settings**, then enable **"Launch at login"** to have NotchNook start automatically when you sign in.
+> **Tip**: Right-click the system tray icon or double-click the notch to open **Settings**, then enable **"Launch at login"** to have LumiNotch start automatically when you sign in.
 
 ---
 
@@ -115,8 +115,8 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
 ### Steps
 1. Clone the repository:
    ```powershell
-   git clone https://github.com/Pratyush0803/NotchNook.git
-   cd NotchNook
+   git clone https://github.com/Pratyush0803/LumiNotch.git
+   cd LumiNotch
    ```
 
 2. Fetch Flutter dependencies:
@@ -145,19 +145,19 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
 
 ## 🤖 Automated CI/CD Release Pipeline
 
-NotchNook features a continuous deployment workflow powered by **GitHub Actions** (`.github/workflows/release.yml`):
+LumiNotch features a continuous deployment workflow powered by **GitHub Actions** (`.github/workflows/release.yml`):
 
 1. Pushing a version tag (e.g. `v1.1.0`) triggers an automated build on `windows-latest`.
-2. The workflow verifies tests, compiles the native Windows binary, packages `NotchNook-Windows-x64.zip`, and generates a SHA-256 checksum file.
+2. The workflow verifies tests, compiles the native Windows binary, packages `LumiNotch-Windows-x64.zip` and `LumiNotch-Setup.exe`, and generates SHA-256 checksum files.
 3. Automatically publishes a new GitHub Release with release notes and downloadable assets.
-4. Existing NotchNook installations automatically detect the new release and prompt the user to update.
+4. Existing LumiNotch installations automatically detect the new release and prompt the user to update.
 
 ---
 
 ## 📁 Project Architecture
 
 ```
-notch_nook/
+luminotch/
 ├── .github/workflows/
 │   └── release.yml                 # CI/CD Windows build & release workflow
 ├── assets/
@@ -187,7 +187,7 @@ notch_nook/
 ## 🤝 Contributing
 
 Contributions, issues, and feature requests are welcome!
-Feel free to open an issue or submit a pull request on the [GitHub Repository](https://github.com/Pratyush0803/NotchNook).
+Feel free to open an issue or submit a pull request on the [GitHub Repository](https://github.com/Pratyush0803/LumiNotch).
 
 ---
 

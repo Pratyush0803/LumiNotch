@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:window_manager/window_manager.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
@@ -35,9 +36,18 @@ Future<void> main() async {
       debugPrint('[main] Tray initialization failed: $e\n$st');
     }
 
+    try {
+      await LiquidGlassWidgets.initialize();
+    } catch (e, st) {
+      debugPrint('[main] LiquidGlassWidgets initialization failed: $e\n$st');
+    }
+
     runApp(
-      const ProviderScope(
-        child: NotchNookApp(),
+      LiquidGlassWidgets.wrap(
+        brightnessResolver: Theme.maybeBrightnessOf,
+        child: const ProviderScope(
+          child: NotchNookApp(),
+        ),
       ),
     );
   }, (error, stack) {

@@ -1,7 +1,7 @@
 ; Inno Setup Script for LumiNotch Windows Installer
 #define MyAppName "LumiNotch"
 #ifndef MyAppVersion
-  #define MyAppVersion "1.1.0"
+  #define MyAppVersion "1.1.1"
 #endif
 #define MyAppPublisher "Pratyush0803"
 #define MyAppURL "https://github.com/Pratyush0803/LumiNotch"

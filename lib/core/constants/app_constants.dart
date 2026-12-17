@@ -8,7 +8,7 @@ import '../../features/notch/state/notch_mode.dart';
 const String kAppName = 'LumiNotch';
 
 /// App version used in network User-Agent strings. Keep in sync with pubspec.yaml.
-const String kAppVersion = '1.1.1';
+const String kAppVersion = '1.2.0';
 
 /// Notch and Nook dimensional states.
 /// All sizes go through [sizeFor] and [radiusFor] using [scaleFactor] (60% to 120%).

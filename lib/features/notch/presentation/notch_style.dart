@@ -1,4 +1,6 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'liquid_notch.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,8 +26,8 @@ enum NotchStyle {
   /// Smaller low-profile version of the closed notch.
   slim('Slim'),
 
-  /// Translucent tinted body with a light edge.
-  glass('Glass'),
+  /// Refractive lens following the bezel and both concave wings.
+  liquidGlass('Liquid Glass'),
 
   /// Body filled with slow moving colors taken from the album art.
   mesh('Artwork'),
@@ -40,7 +42,7 @@ enum NotchStyle {
   const NotchStyle(this.label);
 
   static NotchStyle fromName(String? name) => NotchStyle.values.firstWhere(
-        (s) => s.name == name,
+        (s) => s.name == (name == 'glass' ? 'liquidGlass' : name),
         orElse: () => NotchStyle.classic,
       );
 }
@@ -104,6 +106,7 @@ class NotchStyleBody extends StatelessWidget {
 
   /// Dominant album-art color; falls back to [accent].
   final Color? artColor;
+  final Uint8List? artwork;
 
   final bool isPlaying;
 
@@ -134,6 +137,7 @@ class NotchStyleBody extends StatelessWidget {
     required this.contentSize,
     required this.child,
     this.artColor,
+    this.artwork,
     this.isIdle = false,
     this.isHidden = false,
     this.scale = 1.0,
@@ -208,15 +212,17 @@ class NotchStyleBody extends StatelessWidget {
       case NotchStyle.liquidGlassIsland:
         return _island(isLiquid: true);
 
-      case NotchStyle.glass:
-        return _smooth(
-          content: _content(f, wingPadding: true),
-          wing: wing,
-          radius: radius,
-          fill: const ColoredBox(color: Color(0x8C14141C)),
-          border: const Color(0x66FFFFFF),
-          borderWidth: 1.0,
-          borderOnTop: true,
+      case NotchStyle.liquidGlass:
+        return ClipPath(
+          clipper: SmoothNotchClipper(topRadius: wing, bottomRadius: radius),
+          child: LiquidNotch(
+            wing: wing,
+            radius: radius,
+            scale: scale,
+            accent: artColor ?? accent,
+            artwork: artwork,
+            child: _content(f, wingPadding: true),
+          ),
         );
 
       case NotchStyle.mesh:
@@ -474,7 +480,7 @@ class _NotchStyleTileState extends State<_NotchStyleTile> {
                       borderColor: const Color(0x18FFFFFF),
                       accent: accent,
                       artColor: accent,
-                      isPlaying: true,
+                      isPlaying: _isHovered,
                       isCollapsed: true,
                       isIdle: true,
                       contentSize: const Size(82, 26),

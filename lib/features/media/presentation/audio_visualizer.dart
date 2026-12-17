@@ -158,7 +158,7 @@ class _AudioVisualizerState extends State<AudioVisualizer>
         size: _sizeFor(),
         painter: _VizPainter(
           clock: _clock,
-          spectrum: widget.spectrum,
+          spectrum: widget.isPlaying ? widget.spectrum : null,
           style: widget.style,
           color: color,
           barWidth: widget.barWidth,

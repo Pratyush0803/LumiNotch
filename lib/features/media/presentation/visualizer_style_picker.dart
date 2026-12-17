@@ -120,7 +120,7 @@ class _StyleTileState extends State<_StyleTile> {
                           color: AppColors.textMuted,
                         )
                       : AudioVisualizer(
-                          isPlaying: true,
+                          isPlaying: _isHovered,
                           barColor: isSelected ? accent : Colors.white70,
                           height: 22,
                           barWidth: 2.8,

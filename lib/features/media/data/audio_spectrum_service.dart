@@ -9,37 +9,31 @@ import 'package:flutter/services.dart';
 /// - Bands 2-3: Upper bass & Snare body (130 - 480 Hz)
 /// - Bands 4-6: Mids & Vocal harmonics (480 - 3200 Hz)
 /// - Bands 7-11: Presence, Treble & Cymbals (3200 - 18500 Hz)
-class AudioSpectrumService {
-  AudioSpectrumService._();
+class AudioSpectrumService extends ValueNotifier<List<double>> {
+  AudioSpectrumService._() : super(const []);
   static final AudioSpectrumService instance = AudioSpectrumService._();
 
   static const EventChannel _eventChannel =
       EventChannel('com.notchnook/audio_visualizer');
 
-  final ValueNotifier<List<double>> _spectrumNotifier =
-      ValueNotifier<List<double>>(const <double>[]);
-
   StreamSubscription<dynamic>? _subscription;
-  bool _initialized = false;
+  Timer? _release;
+  ValueListenable<List<double>> get spectrum => this;
 
-  /// Live frequency spectrum levels from Windows playback loopback.
-  ValueListenable<List<double>> get spectrum {
-    if (!_initialized) {
-      _init();
+  @override
+  void addListener(VoidCallback listener) {
+    super.addListener(listener);
+    _release?.cancel();
+    if (_subscription != null ||
+        defaultTargetPlatform != TargetPlatform.windows) {
+      return;
     }
-    return _spectrumNotifier;
-  }
-
-  void _init() {
-    if (_initialized) return;
-    _initialized = true;
-
     try {
       _subscription = _eventChannel.receiveBroadcastStream().listen(
         (dynamic event) {
           if (event is List) {
             final bands = event.map((e) => (e as num).toDouble()).toList();
-            _spectrumNotifier.value = bands;
+            value = bands;
           }
         },
         onError: (Object error) {
@@ -51,9 +45,25 @@ class AudioSpectrumService {
     }
   }
 
+  @override
+  void removeListener(VoidCallback listener) {
+    super.removeListener(listener);
+    if (!hasListeners && _subscription != null) {
+      // Absorb transient detachments during a panel transition.
+      _release?.cancel();
+      _release = Timer(const Duration(milliseconds: 300), () {
+        _subscription?.cancel();
+        _subscription = null;
+        value = const [];
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _release?.cancel();
     _subscription?.cancel();
     _subscription = null;
-    _spectrumNotifier.dispose();
+    super.dispose();
   }
 }

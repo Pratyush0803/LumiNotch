@@ -4,7 +4,11 @@ import 'package:screen_retriever/screen_retriever.dart';
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/window/tray_service.dart';
+import '../../../core/window/display_layout.dart';
+import '../../../core/window/window_service.dart';
 import '../domain/app_settings.dart';
+import '../../companion/state/stash.dart';
+import 'dart:io';
 import '../state/settings_notifier.dart';
 import '../../updater/presentation/update_view.dart';
 import '../../media/presentation/visualizer_style_picker.dart';
@@ -31,12 +35,16 @@ class SettingsPanel extends ConsumerStatefulWidget {
 }
 
 class _SettingsPanelState extends ConsumerState<SettingsPanel> {
+  bool _monitorFailed = false;
   int _selectedTab = 0;
+  late final _displays =
+      ScreenRetriever.instance.getAllDisplays().catchError((_) => <Display>[]);
 
   static const List<_TabDef> _tabs = [
     _TabDef('General', Icons.tune_rounded),
     _TabDef('Notch', Icons.crop_landscape_rounded),
     _TabDef('Lyrics', Icons.lyrics_rounded),
+    _TabDef('Tools', Icons.widgets_outlined),
     _TabDef('About', Icons.info_outline_rounded),
   ];
 
@@ -45,7 +53,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   static const Color _cardBorder = Color(0x22FFFFFF);
   static const Color _hairline = Color(0x14FFFFFF);
   static const Color _chipBg = Color(0xFF1C1C22);
-  static const Color _subtle = Color(0x88FFFFFF);
+  static const Color _subtle = Color(0xB8FFFFFF);
   static const Color _danger = Color(0xFFFF5252);
 
   @override
@@ -74,14 +82,15 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   color: _hairline,
                 ),
                 Expanded(
-                  child: IndexedStack(
-                    index: _selectedTab,
-                    children: [
-                      _buildGeneralTab(settings, notifier, accent),
-                      _buildNotchTab(settings, notifier, accent),
-                      _buildLyricsTab(settings, notifier, accent),
-                      _buildAboutTab(accent),
-                    ],
+                  child: KeyedSubtree(
+                    key: ValueKey(_selectedTab),
+                    child: switch (_selectedTab) {
+                      0 => _buildGeneralTab(settings, notifier, accent),
+                      1 => _buildNotchTab(settings, notifier, accent),
+                      2 => _buildLyricsTab(settings, notifier, accent),
+                      3 => _tools(settings, notifier, accent),
+                      _ => _buildAboutTab(accent),
+                    },
                   ),
                 ),
               ],
@@ -152,7 +161,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             padding: const EdgeInsets.symmetric(horizontal: 10),
             child: const Row(
               children: [
-                Icon(Icons.power_settings_new_rounded, size: 15, color: _danger),
+                Icon(Icons.power_settings_new_rounded,
+                    size: 15, color: _danger),
                 SizedBox(width: 8),
                 Text(
                   'Quit',
@@ -183,7 +193,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 10),
           decoration: BoxDecoration(
-            color: selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
+            color:
+                selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
             borderRadius: BorderRadius.circular(9),
           ),
           child: Row(
@@ -194,14 +205,19 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 color: selected ? accent : const Color(0x99FFFFFF),
               ),
               const SizedBox(width: 8),
-              Text(
-                tab.label,
-                style: TextStyle(
-                  color: selected ? Colors.white : const Color(0x99FFFFFF),
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                ),
-              ),
+              Flexible(
+                  child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        tab.label,
+                        style: TextStyle(
+                          color:
+                              selected ? Colors.white : const Color(0x99FFFFFF),
+                          fontSize: 12.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w400,
+                        ),
+                      ))),
             ],
           ),
         ),
@@ -214,10 +230,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   // ---------------------------------------------------------------------------
 
   Widget _buildGeneralTab(
-      AppSettings settings,
-      SettingsNotifier notifier,
-      Color accent,
-      ) {
+    AppSettings settings,
+    SettingsNotifier notifier,
+    Color accent,
+  ) {
     return ListView(
       padding: const EdgeInsets.only(right: 4),
       children: [
@@ -226,35 +242,95 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             'Launch at login',
             'Start $kAppName when you sign in',
             settings.launchAtStartup,
-                (v) => notifier.setLaunchAtStartup(v),
+            (v) => notifier.setLaunchAtStartup(v),
             accent,
           ),
           _switchRow(
             'Expand on hover',
             'Open the notch when the cursor reaches it',
             settings.triggerOnHover,
-                (v) => notifier.setTriggerOnHover(v),
+            (v) => notifier.setTriggerOnHover(v),
             accent,
           ),
           _switchRow(
             'Double-tap to hide or show',
             'Double-tap the notch or the sliver',
             settings.doubleTapToHide,
-                (v) => notifier.updateSettings(settings.copyWith(doubleTapToHide: v)),
+            (v) =>
+                notifier.updateSettings(settings.copyWith(doubleTapToHide: v)),
             accent,
           ),
           _switchRow(
-            'Hide in fullscreen apps',
-            'Temporarily hide when an app is fullscreen',
-            settings.hideInFullscreen,
-                (v) => notifier.updateSettings(settings.copyWith(hideInFullscreen: v)),
-            accent,
-          ),
-        ]),
-        _section('Display', [
+              'Reduce motion',
+              'Instant panel and notch transitions',
+              settings.reduceMotion,
+              (v) =>
+                  notifier.updateSettings(settings.copyWith(reduceMotion: v)),
+              accent),
           _row(
-            title: 'Show on display',
-            trailing: _chip('Main display', withArrow: true),
+              title: 'Collapse after',
+              trailing: Text('${settings.autoCollapseDelayMs} ms')),
+          _slider(
+              child: Slider(
+                  min: 500,
+                  max: 2500,
+                  divisions: 20,
+                  activeColor: accent,
+                  value: settings.autoCollapseDelayMs.toDouble(),
+                  onChanged: (v) => notifier.updateSettings(
+                      settings.copyWith(autoCollapseDelayMs: v.round())))),
+        ]),
+        FutureBuilder<List<Display>>(
+            future: _displays,
+            builder: (context, snapshot) {
+              final choices = {'primary': 'Main display'};
+              for (final (i, d) in (snapshot.data ?? <Display>[]).indexed) {
+                if (monitorKey(d).isNotEmpty) {
+                  choices[monitorKey(d)] =
+                      'Display ${i + 1} · ${d.size.width.round()} × ${d.size.height.round()}';
+                }
+              }
+              if (choices.length <= 2 && settings.targetDisplay == 'primary') {
+                return const SizedBox.shrink();
+              }
+              choices.putIfAbsent(settings.targetDisplay, () => 'Disconnected');
+              return _section('Display', [
+                _row(
+                    title: 'Placement',
+                    subtitle: 'Applies after closing overlays',
+                    trailing: DropdownButton<String>(
+                        value: settings.targetDisplay,
+                        dropdownColor: _chipBg,
+                        items: [
+                          for (final c in choices.entries)
+                            DropdownMenuItem(
+                                value: c.key,
+                                child: Text(c.value,
+                                    style: const TextStyle(fontSize: 12)))
+                        ],
+                        onChanged: (id) => notifier.updateSettings(
+                            settings.copyWith(targetDisplay: id))))
+              ]);
+            }),
+        _section('Appearance', [
+          _row(
+            title: 'Accent',
+            trailing: DropdownButton<String>(
+                value: settings.accentMode,
+                dropdownColor: _chipBg,
+                isDense: true,
+                items: [
+                  for (final mode in kAccentModes)
+                    DropdownMenuItem(
+                        value: mode,
+                        child: Text(mode,
+                            style: TextStyle(
+                                fontSize: 13,
+                                color:
+                                    AppColors.resolveAccent(accentMode: mode))))
+                ],
+                onChanged: (v) =>
+                    notifier.updateSettings(settings.copyWith(accentMode: v))),
           ),
         ]),
       ],
@@ -266,10 +342,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   // ---------------------------------------------------------------------------
 
   Widget _buildNotchTab(
-      AppSettings settings,
-      SettingsNotifier notifier,
-      Color accent,
-      ) {
+    AppSettings settings,
+    SettingsNotifier notifier,
+    Color accent,
+  ) {
     return ListView(
       padding: const EdgeInsets.only(right: 4),
       children: [
@@ -281,21 +357,24 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
             title: 'Left slot',
             trailing: _slotDropdown(
               settings.closedLeft,
-                  (slot) => notifier.updateSettings(settings.copyWith(closedLeft: slot)),
+              (slot) =>
+                  notifier.updateSettings(settings.copyWith(closedLeft: slot)),
             ),
           ),
           _row(
             title: 'Right slot',
             trailing: _slotDropdown(
               settings.closedRight,
-                  (slot) => notifier.updateSettings(settings.copyWith(closedRight: slot)),
+              (slot) =>
+                  notifier.updateSettings(settings.copyWith(closedRight: slot)),
             ),
           ),
           _switchRow(
             'Battery percentage',
             'Show the number next to the battery icon',
             settings.batteryShowPercentage,
-                (v) => notifier.updateSettings(settings.copyWith(batteryShowPercentage: v)),
+            (v) => notifier
+                .updateSettings(settings.copyWith(batteryShowPercentage: v)),
             accent,
           ),
           _row(
@@ -342,13 +421,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final baseW = activeSlots >= 2
         ? NotchDimensions.richIdleWidth
         : (activeSlots == 1
-        ? NotchDimensions.singleSlotIdleWidth
-        : NotchDimensions.idleWidth);
-    final baseH =
-    activeSlots > 0 ? NotchDimensions.richIdleHeight : NotchDimensions.idleHeight;
+            ? NotchDimensions.singleSlotIdleWidth
+            : NotchDimensions.idleWidth);
+    final baseH = activeSlots > 0
+        ? NotchDimensions.richIdleHeight
+        : NotchDimensions.idleHeight;
     final radius = (activeSlots > 0
-        ? NotchDimensions.richIdleRadiusValue
-        : NotchDimensions.idleRadiusValue) *
+            ? NotchDimensions.richIdleRadiusValue
+            : NotchDimensions.idleRadiusValue) *
         scale;
 
     return Container(
@@ -385,7 +465,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 padding: EdgeInsets.symmetric(horizontal: 14 * scale),
                 decoration: BoxDecoration(
                   color: AppColors.notchBlack,
-                  borderRadius: BorderRadius.vertical(bottom: Radius.circular(radius)),
+                  borderRadius:
+                      BorderRadius.vertical(bottom: Radius.circular(radius)),
                   border: Border.all(color: AppColors.notchBorder, width: 0.8),
                 ),
                 child: Builder(
@@ -413,9 +494,15 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                     if (leftSlot != null && rightSlot != null) {
                       return Row(
                         children: [
-                          Expanded(child: Align(alignment: Alignment.centerLeft, child: leftSlot)),
+                          Expanded(
+                              child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: leftSlot)),
                           centerBadge,
-                          Expanded(child: Align(alignment: Alignment.centerRight, child: rightSlot)),
+                          Expanded(
+                              child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: rightSlot)),
                         ],
                       );
                     } else if (leftSlot == null && rightSlot != null) {
@@ -453,7 +540,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     );
   }
 
-  Widget _previewSlot(ClosedSlotType type, AppSettings s, Color accent, double scale) {
+  Widget _previewSlot(
+      ClosedSlotType type, AppSettings s, Color accent, double scale) {
     final iconSize = 12.0 * scale;
     final textStyle = TextStyle(
       color: Colors.white,
@@ -465,7 +553,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         return Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.battery_full_rounded, size: iconSize, color: Colors.white),
+            Icon(Icons.battery_full_rounded,
+                size: iconSize, color: Colors.white),
             if (s.batteryShowPercentage) ...[
               SizedBox(width: 2 * scale),
               Text('87%', style: textStyle),
@@ -473,21 +562,24 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           ],
         );
       case ClosedSlotType.clockDate:
-        return Text(s.clockFormat == ClockFormat.h12 ? '9:41' : '09:41', style: textStyle);
+        return Text(s.clockFormat == ClockFormat.h12 ? '9:41' : '09:41',
+            style: textStyle);
       case ClosedSlotType.visualizer:
-        return Icon(Icons.graphic_eq_rounded, size: iconSize + 2, color: accent);
+        return Icon(Icons.graphic_eq_rounded,
+            size: iconSize + 2, color: accent);
       case ClosedSlotType.weather:
-        return Icon(Icons.wb_sunny_rounded, size: iconSize, color: Colors.white);
+        return Icon(Icons.wb_sunny_rounded,
+            size: iconSize, color: Colors.white);
       case ClosedSlotType.nothing:
         return const SizedBox.shrink();
     }
   }
 
   Widget _sizeBlock(
-      AppSettings settings,
-      SettingsNotifier notifier,
-      Color accent,
-      ) {
+    AppSettings settings,
+    SettingsNotifier notifier,
+    Color accent,
+  ) {
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       child: Column(
@@ -519,7 +611,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: accent.withValues(alpha: 0.4), width: 0.8),
+                  border: Border.all(
+                      color: accent.withValues(alpha: 0.4), width: 0.8),
                 ),
                 child: Text(
                   '${settings.notchScale}%',
@@ -535,14 +628,15 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           const SizedBox(height: 4),
           Row(
             children: [
-              const Text('50%', style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5)),
+              const Text('50%',
+                  style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5)),
               Expanded(
                 child: _slider(
                   child: Slider(
                     value: settings.notchScale.toDouble().clamp(
-                      AppSettings.minNotchScale.toDouble(),
-                      AppSettings.maxNotchScale.toDouble(),
-                    ),
+                          AppSettings.minNotchScale.toDouble(),
+                          AppSettings.maxNotchScale.toDouble(),
+                        ),
                     min: AppSettings.minNotchScale.toDouble(),
                     max: AppSettings.maxNotchScale.toDouble(),
                     divisions: 22,
@@ -552,7 +646,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   ),
                 ),
               ),
-              const Text('160%', style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5)),
+              const Text('160%',
+                  style: TextStyle(color: Color(0x66FFFFFF), fontSize: 9.5)),
             ],
           ),
           const SizedBox(height: 4),
@@ -577,7 +672,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 onTap: () async {
                   double displayWidth = 1920.0;
                   try {
-                    final display = await ScreenRetriever.instance.getPrimaryDisplay();
+                    final display =
+                        await WindowService.instance.currentDisplay();
                     displayWidth = display.size.width;
                   } catch (_) {}
                   notifier.setNotchScale(
@@ -585,11 +681,13 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   );
                 },
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
                   decoration: BoxDecoration(
                     color: const Color(0xFF262632),
                     borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: const Color(0x33FFFFFF), width: 0.8),
+                    border:
+                        Border.all(color: const Color(0x33FFFFFF), width: 0.8),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -643,10 +741,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   // ---------------------------------------------------------------------------
 
   Widget _buildLyricsTab(
-      AppSettings settings,
-      SettingsNotifier notifier,
-      Color accent,
-      ) {
+    AppSettings settings,
+    SettingsNotifier notifier,
+    Color accent,
+  ) {
     final offset = settings.lyricsOffsetMs;
     return ListView(
       padding: const EdgeInsets.only(right: 4),
@@ -683,7 +781,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                       child: Icon(
                         Icons.restart_alt_rounded,
                         size: 16,
-                        color: offset == 0 ? const Color(0x33FFFFFF) : const Color(0x99FFFFFF),
+                        color: offset == 0
+                            ? const Color(0x33FFFFFF)
+                            : const Color(0x99FFFFFF),
                       ),
                     ),
                   ],
@@ -691,7 +791,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 _slider(
                   child: Slider(
                     value: offset
-                        .clamp(-AppSettings.maxLyricsOffsetMs, AppSettings.maxLyricsOffsetMs)
+                        .clamp(-AppSettings.maxLyricsOffsetMs,
+                            AppSettings.maxLyricsOffsetMs)
                         .toDouble(),
                     min: -AppSettings.maxLyricsOffsetMs.toDouble(),
                     max: AppSettings.maxLyricsOffsetMs.toDouble(),
@@ -703,7 +804,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 ),
                 const Text(
                   'Synced lyrics come from LRCLIB and are cached locally for offline playback.',
-                  style: TextStyle(color: _subtle, fontSize: 11, height: 1.35),
+                  style: TextStyle(color: _subtle, fontSize: 12, height: 1.355),
                 ),
               ],
             ),
@@ -712,18 +813,21 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         _section('Floating lyrics', [
           _row(
             title: 'Desktop mode',
-            subtitle: 'Click-through overlay. Drag the lyrics to move them; double-tap the bezel notch to exit.',
+            subtitle:
+                'Click-through overlay. Drag the lyrics to move them; double-tap the bezel notch to exit.',
             trailing: GestureDetector(
               onTap: () {
                 widget.onClose();
                 TrayService.instance.onToggleFloatingLyrics?.call();
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
                   color: accent.withValues(alpha: 0.2),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: accent.withValues(alpha: 0.5), width: 0.8),
+                  border: Border.all(
+                      color: accent.withValues(alpha: 0.5), width: 0.8),
                 ),
                 child: const Text(
                   'Start',
@@ -785,7 +889,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         const SizedBox(height: 10),
         const Text(
           'A modern desktop dynamic notch experience for Windows with synchronized lyrics and media intelligence.',
-          style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 11.5, height: 1.4),
+          style:
+              TextStyle(color: Color(0xCCFFFFFF), fontSize: 11.5, height: 1.4),
         ),
         const SizedBox(height: 14),
         _section('Updates', [
@@ -865,7 +970,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 if (subtitle != null)
                   Text(
                     subtitle,
-                    style: const TextStyle(color: _subtle, fontSize: 11, height: 1.3),
+                    style: const TextStyle(
+                        color: _subtle, fontSize: 12, height: 1.35),
                   ),
               ],
             ),
@@ -878,12 +984,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   }
 
   Widget _switchRow(
-      String title,
-      String subtitle,
-      bool value,
-      ValueChanged<bool> onChanged,
-      Color accent,
-      ) {
+    String title,
+    String subtitle,
+    bool value,
+    ValueChanged<bool> onChanged,
+    Color accent,
+  ) {
     return _row(
       title: title,
       subtitle: subtitle,
@@ -904,38 +1010,90 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     );
   }
 
-  Widget _chip(String label, {bool withArrow = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: _chipBg,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: _cardBorder, width: 0.8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 12,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
-          if (withArrow) ...[
-            const SizedBox(width: 6),
-            const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Color(0x99FFFFFF)),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget _tools(AppSettings s, SettingsNotifier n, Color accent) =>
+      ListView(children: [
+        _section('Live activities', [
+          _switchRow(
+              'Timer in closed notch',
+              'Show progress and completion while collapsed',
+              s.showTimer,
+              (v) => n.updateSettings(s.copyWith(showTimer: v)),
+              accent),
+          _switchRow(
+              'Timer and reminder sound',
+              'Play a Windows sound when a timer or reminder is due',
+              s.timerSound,
+              (v) => n.updateSettings(s.copyWith(timerSound: v)),
+              accent),
+          _switchRow(
+              'Battery status and alerts',
+              'Show power changes on supported devices',
+              s.batteryEnabled,
+              (v) => n.updateSettings(s.copyWith(batteryEnabled: v)),
+              accent),
+          _switchRow(
+              'Clock seconds',
+              'Update the clock every second',
+              s.clockShowSeconds,
+              (v) => n.updateSettings(s.copyWith(clockShowSeconds: v)),
+              accent),
+        ]),
+        _section('Privacy', [
+          if (Platform.isWindows)
+            _switchRow(
+                'Automatic clipboard history',
+                'This session only. Copied text and images may contain secrets.',
+                ref.watch(monitorProvider), (enabled) async {
+              final active =
+                  await ref.read(monitorProvider.notifier).setEnabled(enabled);
+              if (mounted && enabled && !active) {
+                setState(() => _monitorFailed = true);
+              }
+            }, accent),
+          if (_monitorFailed && !ref.watch(monitorProvider))
+            const Text('Windows could not start clipboard history.',
+                style: TextStyle(fontSize: 12)),
+          _row(
+              title: 'Clip limit',
+              subtitle: 'Pins are kept when lowering the limit',
+              trailing: _segmented<int>(
+                  options: const [(5, '5'), (10, '10'), (20, '20'), (50, '50')],
+                  value: s.clipLimit,
+                  accent: accent,
+                  onChanged: (v) =>
+                      n.updateSettings(s.copyWith(clipLimit: v)))),
+          _switchRow(
+              'Expire shelf items',
+              'Remove unpinned references after one hour',
+              s.expireShelf,
+              (v) => n.updateSettings(s.copyWith(expireShelf: v)),
+              accent),
+          _switchRow(
+              'Online music lookup',
+              'Send track details for lyrics and missing artwork',
+              s.onlineLookup,
+              (v) => n.updateSettings(s.copyWith(onlineLookup: v)),
+              accent),
+          const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                  'Automatic history starts off. Save clipboard imports one item. Clips, tasks, reminders and file paths stay in memory until you quit, including pins.',
+                  style:
+                      TextStyle(fontSize: 12, color: AppColors.textSecondary))),
+        ]),
+        _section('Controls', [
+          const Padding(
+              padding: EdgeInsets.all(12),
+              child: Text(
+                  'Click to open. Right-click for settings. Drop files onto the notch on Windows. While editing, use Ctrl + 1–7 to switch panels or Escape to collapse.',
+                  style: TextStyle(fontSize: 12)))
+        ])
+      ]);
 
   Widget _slotDropdown(
-      ClosedSlotType current,
-      ValueChanged<ClosedSlotType> onChanged,
-      ) {
+    ClosedSlotType current,
+    ValueChanged<ClosedSlotType> onChanged,
+  ) {
     const names = <ClosedSlotType, String>{
       ClosedSlotType.battery: 'Battery',
       ClosedSlotType.clockDate: 'Clock/Date',
@@ -960,7 +1118,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               size: 16, color: Color(0x99FFFFFF)),
           style: const TextStyle(color: Colors.white, fontSize: 12),
           items: ClosedSlotType.values
-              .map((s) => DropdownMenuItem(value: s, child: Text(names[s] ?? s.name)))
+              .where((s) => s != ClosedSlotType.weather)
+              .map((s) =>
+                  DropdownMenuItem(value: s, child: Text(names[s] ?? s.name)))
               .toList(),
           onChanged: (v) {
             if (v != null) onChanged(v);
@@ -988,10 +1148,12 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           alignment: Alignment.center,
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
           decoration: BoxDecoration(
-            color: selected ? accent.withValues(alpha: 0.22) : Colors.transparent,
+            color:
+                selected ? accent.withValues(alpha: 0.22) : Colors.transparent,
             borderRadius: BorderRadius.circular(6),
             border: Border.all(
-              color: selected ? accent.withValues(alpha: 0.7) : Colors.transparent,
+              color:
+                  selected ? accent.withValues(alpha: 0.7) : Colors.transparent,
               width: 0.8,
             ),
           ),
@@ -1014,7 +1176,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         color: const Color(0x11FFFFFF),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min, children: segments),
+      child: Row(
+          mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
+          children: segments),
     );
   }
 
@@ -1062,7 +1226,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
         content: const Text(
           'Are you sure you want to quit $kAppName? This will close the notch overlay and all background services.',
-          style: TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5, height: 1.4),
+          style:
+              TextStyle(color: Color(0xCCFFFFFF), fontSize: 12.5, height: 1.4),
         ),
         actions: [
           TextButton(
@@ -1077,7 +1242,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               backgroundColor: _danger,
               foregroundColor: Colors.white,
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8)),
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
             ),
             onPressed: () {

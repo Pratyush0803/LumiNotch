@@ -7,6 +7,8 @@
 
 #include "flutter/generated_plugin_registrant.h"
 #include "media_manager.h"
+#include "shelf.h"
+#include "clipboard_history.h"
 #include "audio_capture_manager.h"
 
 namespace {
@@ -245,6 +247,50 @@ bool FlutterWindow::OnCreate() {
   overlay_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "watchClipboard") {
+          const auto* enabled = call.arguments() ? std::get_if<bool>(call.arguments()) : nullptr;
+          if (enabled && *enabled) {
+            result->Success(flutter::EncodableValue(AddClipboardFormatListener(GetHandle()) != FALSE));
+          } else {
+            RemoveClipboardFormatListener(GetHandle());
+            result->Success(flutter::EncodableValue(false));
+          }
+          return;
+        }
+        if (call.method_name() == "readClip") {
+          result->Success(history::Read(GetHandle()));
+          return;
+        }
+        if (call.method_name() == "copyImage") {
+          const auto* data = call.arguments() ? std::get_if<std::vector<uint8_t>>(call.arguments()) : nullptr;
+          result->Success(flutter::EncodableValue(data && history::CopyImage(GetHandle(),*data)));
+          return;
+        }
+        if (call.method_name() == "volumeUp" || call.method_name() == "volumeDown") {
+          const int command = call.method_name() == "volumeUp"
+              ? APPCOMMAND_VOLUME_UP : APPCOMMAND_VOLUME_DOWN;
+          ::DefWindowProcW(GetHandle(), WM_APPCOMMAND,
+                           reinterpret_cast<WPARAM>(GetHandle()), MAKELPARAM(0, command));
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "timerSound") {
+          ::MessageBeep(MB_ICONINFORMATION);
+          result->Success();
+          return;
+        }
+        if (call.method_name() == "dragCopy") {
+          const auto* path = call.arguments() ?
+              std::get_if<std::string>(call.arguments()) : nullptr;
+          result->Success(flutter::EncodableValue(path && shelf::DragCopy(GetHandle(), *path)));
+          return;
+        }
+        if (call.method_name() == "editText") {
+          ::SetForegroundWindow(GetHandle());
+          ::SetFocus(flutter_controller_->view()->GetNativeWindow());
+          result->Success();
+          return;
+        }
         if (call.method_name() == "setOverlayHitTest") {
           const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
           if (args) {
@@ -356,6 +402,7 @@ bool FlutterWindow::OnCreate() {
         }
       });
 
+  DragAcceptFiles(GetHandle(), TRUE);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
@@ -369,6 +416,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  RemoveClipboardFormatListener(GetHandle());
   MediaManager::Shutdown();
   notchnook::AudioCaptureManager::Shutdown();
 
@@ -396,6 +444,18 @@ LRESULT
 FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                               WPARAM const wparam,
                               LPARAM const lparam) noexcept {
+  if (message == WM_CLIPBOARDUPDATE && overlay_channel_ && GetClipboardOwner() != hwnd) {
+    overlay_channel_->InvokeMethod("clipboardChanged", nullptr);
+    return 0;
+  }
+  if (message == WM_DROPFILES) {
+    auto files = shelf::ReadDrop(reinterpret_cast<HDROP>(wparam));
+    if (overlay_channel_ && !files.empty()) {
+      overlay_channel_->InvokeMethod("filesDropped",
+          std::make_unique<flutter::EncodableValue>(std::move(files)));
+    }
+    return 0;
+  }
   if (message == WM_SIZE && overlay_hit_test_enabled_) {
     LRESULT result = Win32Window::MessageHandler(hwnd, message, wparam, lparam);
     SyncOverlayBounds();

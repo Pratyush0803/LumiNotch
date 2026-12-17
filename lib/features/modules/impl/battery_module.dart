@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:ffi/ffi.dart';
 import 'package:flutter/material.dart';
@@ -32,7 +33,7 @@ class BatteryState {
     this.initialized = false,
     this.percentage = 100,
     this.isCharging = false,
-    this.hasBattery = true,
+    this.hasBattery = false,
     this.alert = BatteryAlert.none,
   });
 
@@ -51,17 +52,18 @@ class BatteryState {
       Object.hash(initialized, percentage, isCharging, hasBattery, alert);
 }
 
-/// Polls the Windows power status with high responsiveness (<400ms latency).
+/// No periodic work on desktops without a battery.
 /// Pre-allocates native memory to avoid heap churn.
 class BatteryNotifier extends StateNotifier<BatteryState> {
   final Pointer<SYSTEM_POWER_STATUS> _status = calloc<SYSTEM_POWER_STATUS>();
   Timer? _timer;
 
   BatteryNotifier({required bool enabled}) : super(const BatteryState()) {
-    if (enabled) {
+    if (enabled && Platform.isWindows) {
       _poll();
-      // Fast 400ms polling ensures charger connect/disconnect is detected almost instantly.
-      _timer = Timer.periodic(const Duration(milliseconds: 400), (_) => _poll());
+      if (!state.initialized || state.hasBattery) {
+        _timer = Timer.periodic(const Duration(seconds: 5), (_) => _poll());
+      }
     }
   }
 

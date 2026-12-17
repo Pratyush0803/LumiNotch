@@ -8,7 +8,7 @@ import '../data/windows_media_service.dart';
 import '../domain/media_state.dart';
 
 final mediaServiceProvider = Provider<MediaService>((ref) {
-  final service = WindowsMediaService();
+  final service = WindowsMediaService(online: ref.watch(settingsProvider.select((s)=>s.onlineLookup)));
   ref.onDispose(service.dispose);
   return service;
 });

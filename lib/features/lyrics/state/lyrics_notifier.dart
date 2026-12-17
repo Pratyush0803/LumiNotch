@@ -32,10 +32,11 @@ class LyricsState {
 }
 
 class LyricsNotifier extends StateNotifier<LyricsState> {
-  LyricsNotifier(this._service, {int offsetMs = 0})
+  LyricsNotifier(this._service, {int offsetMs = 0, this.online = true})
       : _offsetMs = offsetMs,
         super(const LyricsState());
 
+  final bool online;
   final LrclibService _service;
   int _offsetMs;
   Duration _position = Duration.zero;
@@ -59,6 +60,10 @@ class LyricsNotifier extends StateNotifier<LyricsState> {
   void onMediaChanged(MediaState media) {
     final hasTrack = media.hasMedia && media.title.isNotEmpty;
 
+    if (!online) {
+      state = const LyricsState(errorMessage:'Online lookup is off in Settings');
+      return;
+    }
     if (!hasTrack) {
       // Forget the track so replaying the same song fetches again.
       _trackKey = '';
@@ -84,7 +89,7 @@ class LyricsNotifier extends StateNotifier<LyricsState> {
   }
 
   void retry(MediaState media) {
-    if (!media.hasMedia || media.title.isEmpty) return;
+    if (!online || !media.hasMedia || media.title.isEmpty) return;
     final key = '${media.artist}\u001f${media.title}';
     _failedKey = '';
     _failedAt = null;
@@ -148,6 +153,7 @@ final lyricsProvider =
   final service = ref.watch(lrclibServiceProvider);
   final notifier = LyricsNotifier(
     service,
+    online:ref.watch(settingsProvider.select((s)=>s.onlineLookup)),
     offsetMs: ref.read(settingsProvider).lyricsOffsetMs,
   );
 

@@ -1,9 +1,13 @@
 import 'dart:async';
+import '../../companion/presentation/focus_panel.dart';
+import '../../companion/state/session.dart';
+import '../../companion/state/agenda.dart';
+import '../../companion/state/stash.dart';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:screen_retriever/screen_retriever.dart';
+
 import '../../../core/constants/app_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/window/tray_service.dart';
@@ -81,12 +85,55 @@ class _NotchShellState extends ConsumerState<NotchShell>
       curve: const NotchSpringCurve(),
     );
 
+    TrayService.instance.beforeQuit =
+        () => ref.read(settingsProvider.notifier).flush();
     TrayService.instance.onOpenSettings = _openSettings;
+    WindowService.instance.onDrop = (paths) {
+      if (!mounted ||
+          _paused ||
+          _showSettingsDialog ||
+          ref.read(floatingLyricsProvider).isVisible) {
+        return;
+      }
+      final shelf = ref.read(shelfProvider.notifier);
+      for (final path in paths.reversed) {
+        shelf.add(path);
+      }
+      ref.read(workspaceProvider.notifier).state = Workspace.shelf;
+      _collapseTimer?.cancel();
+      _batteryHudTimer?.cancel();
+      _showBatteryHud = false;
+      _transitionTo(NotchMode.expandedMedia);
+    };
+    ref.listenManual(settingsProvider.select((s) => s.clipLimit), (_, limit) {
+      ref.read(clipsProvider.notifier).resize(limit);
+    }, fireImmediately: true);
+    ref.listenManual(settingsProvider.select((s) => s.expireShelf),
+        (_, expire) {
+      ref
+          .read(shelfProvider.notifier)
+          .expireAfter(expire ? const Duration(hours: 1) : null);
+    }, fireImmediately: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _transitionTo(ref.read(notchProvider).mode, force: true);
+    });
     TrayService.instance.onTogglePause = _togglePause;
     TrayService.instance.onToggleFloatingLyrics = _toggleFloatingLyrics;
 
-    WindowService.instance.onFloatingPositionChanged = (newPos) {
-      ref.read(floatingLyricsProvider.notifier).updatePosition(newPos);
+    ref.listenManual(settingsProvider.select((s) => s.targetDisplay), (_, id) {
+      WindowService.instance.targetDisplay = id;
+      if (mounted &&
+          !_showSettingsDialog &&
+          !ref.read(floatingLyricsProvider).isVisible) {
+        WindowService.instance.updateSize(_windowSizeForMode(
+            ref.read(notchProvider).mode, ref.read(settingsProvider)));
+      }
+    });
+    WindowService.instance.onOverlayDisplayChange = () async {
+      if (_showSettingsDialog) await _closeSettings();
+      if (mounted && ref.read(floatingLyricsProvider).isVisible) {
+        await _exitFloatingLyrics();
+      }
     };
 
     // Create the lyrics provider up front so lyrics are fetched as soon as a
@@ -96,10 +143,12 @@ class _NotchShellState extends ConsumerState<NotchShell>
 
   @override
   void dispose() {
+    TrayService.instance.beforeQuit = null;
+    WindowService.instance.onDrop = null;
     TrayService.instance.onOpenSettings = null;
     TrayService.instance.onTogglePause = null;
     TrayService.instance.onToggleFloatingLyrics = null;
-    WindowService.instance.onFloatingPositionChanged = null;
+    WindowService.instance.onOverlayDisplayChange = null;
     _collapseTimer?.cancel();
     _trackChangeTakeoverTimer?.cancel();
     _batteryHudTimer?.cancel();
@@ -112,19 +161,26 @@ class _NotchShellState extends ConsumerState<NotchShell>
   // ---------------------------------------------------------------------------
 
   int _activeClosedSlotCount(AppSettings settings) {
+    if (ref.read(dueProvider) != null ||
+        settings.showTimer && ref.read(sessionProvider).active) {
+      return 1;
+    }
     int count = 0;
     if (settings.closedLeft != ClosedSlotType.nothing) {
-      if (settings.closedLeft != ClosedSlotType.battery || ref.read(batteryProvider).hasBattery) {
+      if (settings.closedLeft != ClosedSlotType.battery ||
+          ref.read(batteryProvider).hasBattery) {
         count++;
       }
     }
     if (settings.closedRight != ClosedSlotType.nothing) {
-      if (settings.closedRight != ClosedSlotType.battery || ref.read(batteryProvider).hasBattery) {
+      if (settings.closedRight != ClosedSlotType.battery ||
+          ref.read(batteryProvider).hasBattery) {
         count++;
       }
     }
     final media = ref.read(mediaProvider);
-    final isMediaActive = media.hasMedia && (media.isPlaying || media.title.isNotEmpty);
+    final isMediaActive =
+        media.hasMedia && (media.isPlaying || media.title.isNotEmpty);
     // If media is playing, the notch always shows at least the compact music pill (1 slot = 120px)
     if (isMediaActive && count < 1) {
       return 1;
@@ -159,8 +215,8 @@ class _NotchShellState extends ConsumerState<NotchShell>
   Size _windowSizeForMode(NotchMode mode, AppSettings settings) {
     final body = _sizeForMode(mode, settings);
     final wing = (mode == NotchMode.hidden
-        ? NotchDimensions.sliverTopWingRadius
-        : NotchDimensions.topWingRadiusValue) *
+            ? NotchDimensions.sliverTopWingRadius
+            : NotchDimensions.topWingRadiusValue) *
         settings.scaleFactor;
     return Size(body.width + wing * 2, body.height);
   }
@@ -203,7 +259,16 @@ class _NotchShellState extends ConsumerState<NotchShell>
       return;
     }
 
+    if (newMode == NotchMode.expandedMedia &&
+        ref.read(workspaceProvider) == null) {
+      ref.read(workspaceProvider.notifier).state =
+          ref.read(mediaProvider).hasMedia ? Workspace.player : Workspace.focus;
+    }
     final seq = ++_transitionSeq;
+    _animationController.duration =
+        settings.reduceMotion || MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 380);
 
     // Start from wherever the previous animation currently is.
     final startSize = _currentAnimatedSize();
@@ -212,13 +277,13 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final slots = _activeClosedSlotCount(settings);
     final hasContent = _hasClosedContent(settings);
     ref.read(notchProvider.notifier).setMode(
-      newMode,
-      scale: settings.scaleFactor,
-      activeSlots: slots,
-      hasClosedContent: hasContent,
-      customSize: targetSize,
-      customRadius: _radiusForMode(newMode, settings),
-    );
+          newMode,
+          scale: settings.scaleFactor,
+          activeSlots: slots,
+          hasClosedContent: hasContent,
+          customSize: targetSize,
+          customRadius: _radiusForMode(newMode, settings),
+        );
 
     final targetWindowSize = _windowSizeForMode(newMode, settings);
     final targetRadius = _radiusForMode(newMode, settings);
@@ -266,13 +331,13 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final hasContent = _hasClosedContent(settings);
 
     ref.read(notchProvider.notifier).setMode(
-      mode,
-      scale: settings.scaleFactor,
-      activeSlots: slots,
-      hasClosedContent: hasContent,
-      customSize: targetSize,
-      customRadius: targetRadius,
-    );
+          mode,
+          scale: settings.scaleFactor,
+          activeSlots: slots,
+          hasClosedContent: hasContent,
+          customSize: targetSize,
+          customRadius: targetRadius,
+        );
 
     // Smoothly spring animate into the new scale or slot dimensions
     _transitionTo(mode, force: true);
@@ -356,7 +421,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
     double displayWidth = 1920.0;
     double displayHeight = 1080.0;
     try {
-      final display = await ScreenRetriever.instance.getPrimaryDisplay();
+      final display = await WindowService.instance.currentDisplay();
       displayWidth = display.size.width;
       displayHeight = display.size.height;
     } catch (_) {}
@@ -419,7 +484,10 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final floatingLyrics = ref.read(floatingLyricsProvider);
 
     if (floatingLyrics.isVisible) {
-      // Floating lyrics remains visible; update hit-test to turn off settings
+      await WindowService.instance.exitSettingsMode(
+          _windowSizeForMode(_restingMode(), settings),
+          keepFloatingLyrics: true);
+      if (!mounted) return;
       _syncFloatingLyricsHitTest(isLocked: floatingLyrics.isLocked);
     } else {
       final targetMode = _restingMode();
@@ -451,14 +519,19 @@ class _NotchShellState extends ConsumerState<NotchShell>
     double displayWidth = 1920.0;
 
     try {
-      final display = await ScreenRetriever.instance.getPrimaryDisplay();
+      final display = await WindowService.instance.currentDisplay();
       displayWidth = display.size.width;
       if (pos == const Offset(100, 100)) {
         final defaultX = (display.size.width - floatingSize.width) / 2.0;
         final defaultY = display.size.height * 0.72;
         pos = Offset(defaultX, defaultY);
-        floatingNotifier.updatePosition(pos);
       }
+      pos = Offset(
+          pos.dx.clamp(
+              0.0, math.max(0.0, display.size.width - floatingSize.width)),
+          pos.dy.clamp(
+              0.0, math.max(0.0, display.size.height - floatingSize.height)));
+      if (pos != floatingState.position) floatingNotifier.updatePosition(pos);
     } catch (_) {}
 
     final settings = ref.read(settingsProvider);
@@ -475,7 +548,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
       36.0 * scale,
     );
     final lyricsBounds =
-    Rect.fromLTWH(pos.dx, pos.dy, floatingSize.width, floatingSize.height);
+        Rect.fromLTWH(pos.dx, pos.dy, floatingSize.width, floatingSize.height);
 
     _transitionSeq++;
     _animationController.stop();
@@ -517,10 +590,10 @@ class _NotchShellState extends ConsumerState<NotchShell>
       _animationController.value = 1.0;
 
       ref.read(notchProvider.notifier).setMode(
-        targetMode,
-        scale: settings.scaleFactor,
-        hasClosedContent: _hasClosedContent(settings),
-      );
+            targetMode,
+            scale: settings.scaleFactor,
+            hasClosedContent: _hasClosedContent(settings),
+          );
 
       await WindowService.instance.exitFloatingLyrics(targetWindowSize);
       if (mounted) setState(() {});
@@ -547,6 +620,8 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final settings = ref.read(settingsProvider);
 
     if (!_paused) {
+      await ref.read(monitorProvider.notifier).setEnabled(false);
+      if (!mounted) return;
       // Snap back to the idle pose, then hide the window.
       _transitionSeq++;
       _animationController.value = 0.0;
@@ -558,10 +633,10 @@ class _NotchShellState extends ConsumerState<NotchShell>
       _startRadius = idleRadius;
       _targetRadius = idleRadius;
       ref.read(notchProvider.notifier).setMode(
-        NotchMode.idle,
-        scale: settings.scaleFactor,
-        hasClosedContent: _hasClosedContent(settings),
-      );
+            NotchMode.idle,
+            scale: settings.scaleFactor,
+            hasClosedContent: _hasClosedContent(settings),
+          );
       setState(() {
         _paused = true;
         _showBatteryHud = false;
@@ -588,18 +663,27 @@ class _NotchShellState extends ConsumerState<NotchShell>
     _trackChangeTakeoverTimer?.cancel();
     if (_paused) return;
 
+    if (_showSettingsDialog) return;
     if (_showBatteryHud) {
       _batteryHudTimer?.cancel();
       setState(() => _showBatteryHud = false);
     }
 
     final currentMode = ref.read(notchProvider).mode;
-    if (currentMode == NotchMode.hidden) return; // Do not expand thin sliver on hover (double-tap restores)
+    if (currentMode == NotchMode.hidden) {
+      return; // Do not expand thin sliver on hover (double-tap restores)
+    }
     if (currentMode == NotchMode.largePanel) return; // In settings
     if (currentMode == NotchMode.expandedMedia) return; // Already expanded
-    if (currentMode == NotchMode.hoverPeek) return; // Already in hover peek; avoid restart jitter
+    if (currentMode == NotchMode.hoverPeek) {
+      return; // Already in hover peek; avoid restart jitter
+    }
 
     final settings = ref.read(settingsProvider);
+    if (ref.read(dueProvider) != null ||
+        settings.showTimer && ref.read(sessionProvider).active) {
+      return;
+    }
     if (!settings.triggerOnHover) return; // Click-only mode
 
     final media = ref.read(mediaProvider);
@@ -607,7 +691,8 @@ class _NotchShellState extends ConsumerState<NotchShell>
       // Hover peek: widens and shows current lyric (Image 1 #2)
       _transitionTo(NotchMode.hoverPeek);
     } else {
-      _transitionTo(media.hasMedia ? NotchMode.expandedMedia : NotchMode.compact);
+      _transitionTo(
+          media.hasMedia ? NotchMode.expandedMedia : NotchMode.compact);
     }
   }
 
@@ -630,6 +715,12 @@ class _NotchShellState extends ConsumerState<NotchShell>
       return;
     }
 
+    if (currentMode == NotchMode.expandedMedia &&
+        FocusManager.instance.primaryFocus?.context
+                ?.findAncestorStateOfType<EditableTextState>() !=
+            null) {
+      return;
+    }
     final delay = Duration(
       milliseconds: ref.read(settingsProvider).autoCollapseDelayMs,
     );
@@ -650,11 +741,19 @@ class _NotchShellState extends ConsumerState<NotchShell>
       return;
     }
     final currentMode = ref.read(notchProvider).mode;
-    if (currentMode == NotchMode.hidden) return; // Double-tap brings back the sliver
+    if (currentMode == NotchMode.hidden) {
+      return; // Double-tap brings back the sliver
+    }
 
     if (currentMode == NotchMode.idle ||
         currentMode == NotchMode.compact ||
         currentMode == NotchMode.hoverPeek) {
+      if (ref.read(dueProvider) != null) {
+        ref.read(workspaceProvider.notifier).state = Workspace.agenda;
+      } else if (ref.read(settingsProvider).showTimer &&
+          ref.read(sessionProvider).active) {
+        ref.read(workspaceProvider.notifier).state = Workspace.focus;
+      }
       final target = _lastExpandedMode ?? NotchMode.expandedMedia;
       _transitionTo(target);
     }
@@ -689,7 +788,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
     if (settings.doubleTapToHide) {
       // Double tap hides notch into thin sliver at top edge (Image 1 #1, Image 2 #3, Image 3 #4)
       _lastExpandedMode = (currentMode == NotchMode.expandedMedia ||
-          currentMode == NotchMode.largePanel)
+              currentMode == NotchMode.largePanel)
           ? currentMode
           : null;
       _collapseTimer?.cancel();
@@ -736,25 +835,34 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final isNewTrack = key != _lastTrackKey;
     _lastTrackKey = key;
 
-    final playChanged = previous == null || previous.isPlaying != next.isPlaying;
-    if (mounted && (isNewTrack || playChanged) && ref.read(notchProvider).mode == NotchMode.idle) {
+    final playChanged =
+        previous == null || previous.isPlaying != next.isPlaying;
+    if (mounted &&
+        (isNewTrack || playChanged) &&
+        ref.read(notchProvider).mode == NotchMode.idle) {
       _onScaleChanged();
     }
   }
 
   void _onBatteryChanged(BatteryState? previous, BatteryState next) {
-    if (previous == null || !previous.initialized || !next.initialized) return;
+    if (previous == null) return;
     if (previous.hasBattery != next.hasBattery) {
       _onScaleChanged();
     }
-    if (!next.hasBattery) return;
-    if (next.alert != BatteryAlert.none || previous.isCharging != next.isCharging) {
+    if (!previous.initialized || !next.initialized || !next.hasBattery) return;
+    if (next.alert != BatteryAlert.none ||
+        previous.isCharging != next.isCharging) {
       _showBatteryHudBriefly();
     }
   }
 
   void _showBatteryHudBriefly() {
-    if (_paused || _isHovered) return;
+    if (_paused ||
+        _isHovered ||
+        _showSettingsDialog ||
+        ref.read(notchProvider).mode != NotchMode.idle) {
+      return;
+    }
     if (!ref.read(settingsProvider).batteryEnabled) return;
     if (ref.read(notchProvider).mode == NotchMode.largePanel) return;
 
@@ -766,8 +874,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
     _batteryHudTimer = Timer(const Duration(milliseconds: 2500), () {
       if (!mounted) return;
       setState(() => _showBatteryHud = false);
-      if (!_isHovered &&
-          ref.read(notchProvider).mode != NotchMode.largePanel) {
+      if (!_isHovered && ref.read(notchProvider).mode != NotchMode.largePanel) {
         _transitionTo(_restingMode());
       }
     });
@@ -874,53 +981,56 @@ class _NotchShellState extends ConsumerState<NotchShell>
                     duration: const Duration(milliseconds: 180),
                     child: _isMinimalNotchHovered
                         ? Center(
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          final nextLocked = !isLocked;
-                          ref
-                              .read(floatingLyricsProvider.notifier)
-                              .setLocked(nextLocked);
-                          _syncFloatingLyricsHitTest(isLocked: nextLocked);
-                        },
-                        child: Tooltip(
-                          message: isLocked
-                              ? 'Unlock Floating Lyrics (drag to reposition)'
-                              : 'Lock Floating Lyrics (click-through)',
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 10.0, vertical: 4.0),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: [
-                                Icon(
-                                  isLocked
-                                      ? Icons.lock_rounded
-                                      : Icons.lock_open_rounded,
-                                  size: 13.0 * scale,
-                                  color: isLocked
-                                      ? Colors.white.withValues(alpha: 0.9)
-                                      : const Color(0xFF64B5F6),
-                                ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  isLocked ? 'LOCKED' : 'UNLOCKED',
-                                  style: TextStyle(
-                                    fontSize: 9.0 * scale,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.8,
-                                    color: isLocked
-                                        ? Colors.white.withValues(alpha: 0.85)
-                                        : const Color(0xFF64B5F6),
+                            child: GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: () {
+                                final nextLocked = !isLocked;
+                                ref
+                                    .read(floatingLyricsProvider.notifier)
+                                    .setLocked(nextLocked);
+                                _syncFloatingLyricsHitTest(
+                                    isLocked: nextLocked);
+                              },
+                              child: Tooltip(
+                                message: isLocked
+                                    ? 'Unlock Floating Lyrics (drag to reposition)'
+                                    : 'Lock Floating Lyrics (click-through)',
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 10.0, vertical: 4.0),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Icon(
+                                        isLocked
+                                            ? Icons.lock_rounded
+                                            : Icons.lock_open_rounded,
+                                        size: 13.0 * scale,
+                                        color: isLocked
+                                            ? Colors.white
+                                                .withValues(alpha: 0.9)
+                                            : const Color(0xFF64B5F6),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        isLocked ? 'LOCKED' : 'UNLOCKED',
+                                        style: TextStyle(
+                                          fontSize: 9.0 * scale,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.8,
+                                          color: isLocked
+                                              ? Colors.white
+                                                  .withValues(alpha: 0.85)
+                                              : const Color(0xFF64B5F6),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
-                      ),
-                    )
+                          )
                         : const SizedBox.shrink(),
                   ),
                 ],
@@ -944,11 +1054,25 @@ class _NotchShellState extends ConsumerState<NotchShell>
     final settings = ref.watch(settingsProvider);
     final notchStyle = ref.watch(notchStyleProvider);
 
+    ref.listen(dueProvider, (previous, next) {
+      if (next != null && !_paused && settings.timerSound) {
+        WindowService.timerSound();
+      }
+      if (ref.read(notchProvider).mode == NotchMode.idle) _onScaleChanged();
+    });
+    ref.listen(sessionProvider.select((s) => s.done), (_, done) {
+      if (done && !_paused && settings.timerSound) WindowService.timerSound();
+    });
+    ref.listen(sessionProvider.select((s) => s.active), (_, __) {
+      if (ref.read(notchProvider).mode == NotchMode.idle) _onScaleChanged();
+    });
+    ref.listen(settingsProvider.select((s) => s.showTimer),
+        (_, __) => _onScaleChanged());
     ref.listen<MediaState>(mediaProvider, _onMediaChanged);
     ref.listen<BatteryState>(batteryProvider, _onBatteryChanged);
     ref.listen<int>(
       settingsProvider.select((s) => s.notchScale),
-          (prev, next) {
+      (prev, next) {
         if (prev != null && prev != next) {
           _onScaleChanged();
         }
@@ -972,7 +1096,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
     );
 
     final accent = _resolveAccent(media, settings.accentMode);
-    final isPlaying = media.isPlaying;
+    final isPlaying = media.isPlaying && !_paused && !settings.reduceMotion;
     final contentSize = _sizeForMode(notchState.mode, settings);
 
     final content = _buildContent(notchState.mode, media, settings);
@@ -983,7 +1107,9 @@ class _NotchShellState extends ConsumerState<NotchShell>
       child: GestureDetector(
         behavior: HitTestBehavior.translucent,
         onTap: _onNotchTap,
-        onDoubleTap: _onNotchDoubleTap,
+        onDoubleTap: notchState.mode == NotchMode.expandedMedia
+            ? null
+            : _onNotchDoubleTap,
         onSecondaryTap: _onNotchSecondaryTap,
         child: RepaintBoundary(
           child: AnimatedBuilder(
@@ -993,11 +1119,10 @@ class _NotchShellState extends ConsumerState<NotchShell>
               final bodySize = _currentAnimatedSize();
               final radius = _currentAnimatedRadius();
               final topWing =
-              NotchDimensions.topWingRadius(scale: settings.scaleFactor);
+                  NotchDimensions.topWingRadius(scale: settings.scaleFactor);
               final isHidden = notchState.mode == NotchMode.hidden;
               final effectiveTopWing = isHidden
-                  ? (NotchDimensions.sliverTopWingRadius *
-                  settings.scaleFactor)
+                  ? (NotchDimensions.sliverTopWingRadius * settings.scaleFactor)
                   : topWing;
               final totalWidth = bodySize.width + effectiveTopWing * 2;
               final totalHeight = bodySize.height;
@@ -1008,8 +1133,8 @@ class _NotchShellState extends ConsumerState<NotchShell>
               final borderColor = (!isCollapsed && isPlaying)
                   ? accent.withValues(alpha: 0.35)
                   : (isHidden
-                  ? const Color(0x33FFFFFF)
-                  : const Color(0x18FFFFFF));
+                      ? const Color(0x33FFFFFF)
+                      : const Color(0x18FFFFFF));
 
               return SizedBox(
                 width: totalWidth,
@@ -1021,6 +1146,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
                   borderColor: borderColor,
                   accent: accent,
                   artColor: media.dominantColor,
+                  artwork: media.artworkBytes,
                   isPlaying: isPlaying,
                   isCollapsed: isCollapsed,
                   isIdle: notchState.mode == NotchMode.idle,
@@ -1082,7 +1208,7 @@ class _NotchShellState extends ConsumerState<NotchShell>
                 child: CallbackShortcuts(
                   bindings: {
                     const SingleActivator(LogicalKeyboardKey.escape):
-                    _closeSettings,
+                        _closeSettings,
                   },
                   child: Focus(
                     autofocus: true,
@@ -1111,7 +1237,21 @@ class _NotchShellState extends ConsumerState<NotchShell>
                           onClose: _closeSettings,
                           onDragHeader: (delta) {
                             setState(() {
-                              _settingsPosition += delta;
+                              final size = MediaQuery.sizeOf(context);
+                              final next = _settingsPosition + delta;
+                              _settingsPosition = Offset(
+                                  next.dx.clamp(
+                                      0.0,
+                                      math.max(
+                                          0.0,
+                                          size.width -
+                                              _settingsCardSize.width)),
+                                  next.dy.clamp(
+                                      0.0,
+                                      math.max(
+                                          0.0,
+                                          size.height -
+                                              _settingsCardSize.height)));
                             });
                             WindowService.instance.updateSettingsHitTest(
                               Rect.fromLTWH(
@@ -1138,16 +1278,16 @@ class _NotchShellState extends ConsumerState<NotchShell>
       backgroundColor: Colors.transparent,
       body: Align(
         alignment: Alignment.topCenter,
-        child: notchWidget,
+        child: TickerMode(enabled: !_paused, child: notchWidget),
       ),
     );
   }
 
   Widget _buildContent(
-      NotchMode mode,
-      MediaState media,
-      AppSettings settings,
-      ) {
+    NotchMode mode,
+    MediaState media,
+    AppSettings settings,
+  ) {
     final scale = settings.scaleFactor;
     switch (mode) {
       case NotchMode.hidden:
@@ -1158,7 +1298,9 @@ class _NotchShellState extends ConsumerState<NotchShell>
         final lines = lyricsState.lyrics?.lines ?? const [];
         final activeIndex = lyricsState.activeLineIndex;
         String lineText = '';
-        if (lines.isNotEmpty && activeIndex >= 0 && activeIndex < lines.length) {
+        if (lines.isNotEmpty &&
+            activeIndex >= 0 &&
+            activeIndex < lines.length) {
           lineText = lines[activeIndex].text;
         } else if (media.hasMedia && media.title.isNotEmpty) {
           lineText = '${media.title} — ${media.artist}';
@@ -1205,17 +1347,20 @@ class _NotchShellState extends ConsumerState<NotchShell>
         );
 
       case NotchMode.expandedMedia:
-        return MediaExpandedView(
-          media: media,
-          onTogglePlayPause: () =>
-              ref.read(mediaProvider.notifier).togglePlayPause(),
-          onNext: () => ref.read(mediaProvider.notifier).next(),
-          onPrevious: () => ref.read(mediaProvider.notifier).previous(),
-          onSeek: (pos) => ref.read(mediaProvider.notifier).seek(pos),
-          onOpenSettings: _openSettings,
-          onCollapse: () => _transitionTo(_restingMode()),
-          onToggleFloatingLyrics: _toggleFloatingLyrics,
-        );
+        return FittedBox(
+            child: SizedBox.fromSize(
+                size: NotchDimensions.mediaSize,
+                child: MediaExpandedView(
+                  media: media,
+                  onTogglePlayPause: () =>
+                      ref.read(mediaProvider.notifier).togglePlayPause(),
+                  onNext: () => ref.read(mediaProvider.notifier).next(),
+                  onPrevious: () => ref.read(mediaProvider.notifier).previous(),
+                  onSeek: (pos) => ref.read(mediaProvider.notifier).seek(pos),
+                  onOpenSettings: _openSettings,
+                  onCollapse: () => _transitionTo(_restingMode()),
+                  onToggleFloatingLyrics: _toggleFloatingLyrics,
+                )));
 
       case NotchMode.compact:
         if (_showBatteryHud) {
@@ -1228,9 +1373,35 @@ class _NotchShellState extends ConsumerState<NotchShell>
                 ref.read(mediaProvider.notifier).togglePlayPause(),
           );
         }
-        return ClosedNotchView(scale: scale);
+        return FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.touch_app_outlined,
+                  size: 16, color: _resolveAccent(media, settings.accentMode)),
+              const SizedBox(width: 8),
+              const Text('Click for focus and tools',
+                  style: TextStyle(fontSize: 13)),
+            ]));
 
       case NotchMode.idle:
+        if (ref.watch(dueProvider) != null) {
+          return const Center(
+              child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Icon(Icons.notifications_active_outlined,
+                        color: AppColors.brandCoral, size: 16),
+                    SizedBox(width: 6),
+                    Text('Reminder',
+                        style: TextStyle(
+                            fontSize: 13, fontWeight: FontWeight.w600))
+                  ])));
+        }
+        if (settings.showTimer &&
+            ref.watch(sessionProvider.select((s) => s.active))) {
+          return Center(
+              child: SessionBadge(_resolveAccent(media, settings.accentMode)));
+        }
         final hasContent = _hasClosedContent(settings);
         return hasContent
             ? ClosedNotchView(scale: scale)

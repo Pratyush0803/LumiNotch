@@ -57,14 +57,14 @@ class ClosedNotchView extends ConsumerWidget {
           Expanded(
             child: Align(
               alignment: Alignment.centerLeft,
-              child: leftWidget,
+              child: FittedBox(fit:BoxFit.scaleDown,child:leftWidget),
             ),
           ),
           centerBanner,
           Expanded(
             child: Align(
               alignment: Alignment.centerRight,
-              child: rightWidget,
+              child: FittedBox(fit:BoxFit.scaleDown,child:rightWidget),
             ),
           ),
         ],
@@ -138,7 +138,7 @@ class ClosedNotchView extends ConsumerWidget {
     return SizedBox.expand(
       child: Padding(
         padding: EdgeInsets.symmetric(horizontal: padH),
-        child: content,
+        child:hasLeft && hasRight?content:FittedBox(fit:BoxFit.scaleDown,child:content),
       ),
     );
   }
@@ -168,7 +168,7 @@ class ClosedNotchView extends ConsumerWidget {
       case ClosedSlotType.visualizer:
         return _buildVisualizer(media, settings);
       case ClosedSlotType.weather:
-        return _buildWeather(settings);
+        return null;
       case ClosedSlotType.nothing:
         return null;
     }
@@ -235,26 +235,4 @@ class ClosedNotchView extends ConsumerWidget {
     );
   }
 
-  Widget _buildWeather(AppSettings settings) {
-    // Weather placeholder for Phase 1 (full Open-Meteo in Phase 3)
-    final iconSize = 14.0 * scale;
-    final fontSize = 12.0 * scale;
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Icon(Icons.wb_sunny_rounded, size: iconSize, color: AppColors.accentDefault),
-        SizedBox(width: 3 * scale),
-        Text(
-          '--°',
-          style: TextStyle(
-            color: AppColors.textPrimary,
-            fontSize: fontSize,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
-    );
-  }
 }

@@ -113,7 +113,7 @@ class AppSettings {
   final bool clockShowSeconds;
 
   // Sizing & Display
-  final int notchScale; // 60% to 120%
+  final int notchScale; // 50% to 160%
   final String targetDisplay; // 'primary' or display ID
 
   // Weather
@@ -123,7 +123,13 @@ class AppSettings {
   final double weatherLon;
   final String weatherUnit; // 'celsius' or 'fahrenheit'
 
-  // Audio / Bluetooth
+  // Companion preferences
+  final bool reduceMotion;
+  final bool expireShelf;
+  final bool timerSound;
+  final int clipLimit;
+  final bool showTimer;
+  final bool onlineLookup;
   final bool showAudioDevice;
 
   // Visualizer
@@ -152,6 +158,12 @@ class AppSettings {
     this.weatherLat = 0.0,
     this.weatherLon = 0.0,
     this.weatherUnit = 'celsius',
+    this.reduceMotion = false,
+    this.expireShelf = false,
+    this.timerSound = false,
+    this.clipLimit = 20,
+    this.showTimer = true,
+    this.onlineLookup = true,
     this.showAudioDevice = true,
     this.visualizerStyle = VisualizerStyle.mirror,
   });
@@ -182,6 +194,12 @@ class AppSettings {
     double? weatherLat,
     double? weatherLon,
     String? weatherUnit,
+    bool? reduceMotion,
+    bool? expireShelf,
+    bool? timerSound,
+    int? clipLimit,
+    bool? showTimer,
+    bool? onlineLookup,
     bool? showAudioDevice,
     VisualizerStyle? visualizerStyle,
   }) {
@@ -198,7 +216,7 @@ class AppSettings {
       closedLeft: closedLeft ?? this.closedLeft,
       closedRight: closedRight ?? this.closedRight,
       batteryShowPercentage:
-      batteryShowPercentage ?? this.batteryShowPercentage,
+          batteryShowPercentage ?? this.batteryShowPercentage,
       clockFormat: clockFormat ?? this.clockFormat,
       dateMode: dateMode ?? this.dateMode,
       clockShowSeconds: clockShowSeconds ?? this.clockShowSeconds,
@@ -209,6 +227,12 @@ class AppSettings {
       weatherLat: weatherLat ?? this.weatherLat,
       weatherLon: weatherLon ?? this.weatherLon,
       weatherUnit: weatherUnit ?? this.weatherUnit,
+      reduceMotion: reduceMotion ?? this.reduceMotion,
+      expireShelf: expireShelf ?? this.expireShelf,
+      timerSound: timerSound ?? this.timerSound,
+      clipLimit: clipLimit ?? this.clipLimit,
+      showTimer: showTimer ?? this.showTimer,
+      onlineLookup: onlineLookup ?? this.onlineLookup,
       showAudioDevice: showAudioDevice ?? this.showAudioDevice,
       visualizerStyle: visualizerStyle ?? this.visualizerStyle,
     );
@@ -224,24 +248,35 @@ class AppSettings {
       doubleTapToHide: doubleTapToHide,
       hideInFullscreen: hideInFullscreen,
       autoCollapseDelayMs:
-      autoCollapseDelayMs.clamp(minCollapseDelayMs, maxCollapseDelayMs),
+          autoCollapseDelayMs.clamp(minCollapseDelayMs, maxCollapseDelayMs),
       lyricsOffsetMs:
-      lyricsOffsetMs.clamp(-maxLyricsOffsetMs, maxLyricsOffsetMs),
+          lyricsOffsetMs.clamp(-maxLyricsOffsetMs, maxLyricsOffsetMs),
       launchAtStartup: launchAtStartup,
       accentMode: kAccentModes.contains(accentMode) ? accentMode : 'artwork',
-      closedLeft: closedLeft,
-      closedRight: closedRight,
+      closedLeft: closedLeft == ClosedSlotType.weather
+          ? ClosedSlotType.clockDate
+          : closedLeft,
+      closedRight: closedRight == ClosedSlotType.weather
+          ? ClosedSlotType.clockDate
+          : closedRight,
       batteryShowPercentage: batteryShowPercentage,
       clockFormat: clockFormat,
       dateMode: dateMode,
       clockShowSeconds: clockShowSeconds,
       notchScale: notchScale.clamp(minNotchScale, maxNotchScale),
-      targetDisplay: targetDisplay.trim().isEmpty ? 'primary' : targetDisplay.trim(),
+      targetDisplay:
+          targetDisplay.trim().isEmpty ? 'primary' : targetDisplay.trim(),
       weatherEnabled: weatherEnabled,
       weatherCity: weatherCity.trim(),
       weatherLat: weatherLat.clamp(-90.0, 90.0),
       weatherLon: weatherLon.clamp(-180.0, 180.0),
       weatherUnit: weatherUnit == 'fahrenheit' ? 'fahrenheit' : 'celsius',
+      reduceMotion: reduceMotion,
+      expireShelf: expireShelf,
+      timerSound: timerSound,
+      clipLimit: clipLimit.clamp(5, 50),
+      showTimer: showTimer,
+      onlineLookup: onlineLookup,
       showAudioDevice: showAudioDevice,
       visualizerStyle: visualizerStyle,
     );
@@ -250,57 +285,69 @@ class AppSettings {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-          other is AppSettings &&
-              mediaEnabled == other.mediaEnabled &&
-              batteryEnabled == other.batteryEnabled &&
-              triggerOnHover == other.triggerOnHover &&
-              doubleTapToHide == other.doubleTapToHide &&
-              hideInFullscreen == other.hideInFullscreen &&
-              autoCollapseDelayMs == other.autoCollapseDelayMs &&
-              lyricsOffsetMs == other.lyricsOffsetMs &&
-              launchAtStartup == other.launchAtStartup &&
-              accentMode == other.accentMode &&
-              closedLeft == other.closedLeft &&
-              closedRight == other.closedRight &&
-              batteryShowPercentage == other.batteryShowPercentage &&
-              clockFormat == other.clockFormat &&
-              dateMode == other.dateMode &&
-              clockShowSeconds == other.clockShowSeconds &&
-              notchScale == other.notchScale &&
-              targetDisplay == other.targetDisplay &&
-              weatherEnabled == other.weatherEnabled &&
-              weatherCity == other.weatherCity &&
-              weatherLat == other.weatherLat &&
-              weatherLon == other.weatherLon &&
-              weatherUnit == other.weatherUnit &&
-              showAudioDevice == other.showAudioDevice &&
-              visualizerStyle == other.visualizerStyle;
+      other is AppSettings &&
+          mediaEnabled == other.mediaEnabled &&
+          batteryEnabled == other.batteryEnabled &&
+          triggerOnHover == other.triggerOnHover &&
+          doubleTapToHide == other.doubleTapToHide &&
+          hideInFullscreen == other.hideInFullscreen &&
+          autoCollapseDelayMs == other.autoCollapseDelayMs &&
+          lyricsOffsetMs == other.lyricsOffsetMs &&
+          launchAtStartup == other.launchAtStartup &&
+          accentMode == other.accentMode &&
+          closedLeft == other.closedLeft &&
+          closedRight == other.closedRight &&
+          batteryShowPercentage == other.batteryShowPercentage &&
+          clockFormat == other.clockFormat &&
+          dateMode == other.dateMode &&
+          clockShowSeconds == other.clockShowSeconds &&
+          notchScale == other.notchScale &&
+          targetDisplay == other.targetDisplay &&
+          weatherEnabled == other.weatherEnabled &&
+          weatherCity == other.weatherCity &&
+          weatherLat == other.weatherLat &&
+          weatherLon == other.weatherLon &&
+          weatherUnit == other.weatherUnit &&
+          reduceMotion == other.reduceMotion &&
+          expireShelf == other.expireShelf &&
+          timerSound == other.timerSound &&
+          clipLimit == other.clipLimit &&
+          showTimer == other.showTimer &&
+          onlineLookup == other.onlineLookup &&
+          showAudioDevice == other.showAudioDevice &&
+          visualizerStyle == other.visualizerStyle;
 
   @override
   int get hashCode => Object.hashAll([
-    mediaEnabled,
-    batteryEnabled,
-    triggerOnHover,
-    doubleTapToHide,
-    hideInFullscreen,
-    autoCollapseDelayMs,
-    lyricsOffsetMs,
-    launchAtStartup,
-    accentMode,
-    closedLeft,
-    closedRight,
-    batteryShowPercentage,
-    clockFormat,
-    dateMode,
-    clockShowSeconds,
-    notchScale,
-    targetDisplay,
-    weatherEnabled,
-    weatherCity,
-    weatherLat,
-    weatherLon,
-    weatherUnit,
-    showAudioDevice,
-    visualizerStyle,
-  ]);
+        mediaEnabled,
+        batteryEnabled,
+        triggerOnHover,
+        doubleTapToHide,
+        hideInFullscreen,
+        autoCollapseDelayMs,
+        lyricsOffsetMs,
+        launchAtStartup,
+        accentMode,
+        closedLeft,
+        closedRight,
+        batteryShowPercentage,
+        clockFormat,
+        dateMode,
+        clockShowSeconds,
+        notchScale,
+        targetDisplay,
+        weatherEnabled,
+        weatherCity,
+        weatherLat,
+        weatherLon,
+        weatherUnit,
+        reduceMotion,
+        expireShelf,
+        timerSound,
+        clipLimit,
+        showTimer,
+        onlineLookup,
+        showAudioDevice,
+        visualizerStyle,
+      ]);
 }

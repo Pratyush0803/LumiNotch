@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:screen_retriever/screen_retriever.dart';
 import 'package:window_manager/window_manager.dart';
 import '../constants/app_constants.dart';
+import 'display_layout.dart';
 
 class WindowService with WindowListener implements ScreenListener {
   WindowService._();
@@ -12,6 +14,52 @@ class WindowService with WindowListener implements ScreenListener {
   static const MethodChannel _overlayChannel =
       MethodChannel('notchnook/overlay');
 
+  ValueChanged<List<String>>? onDrop;
+  VoidCallback? onClipboardChange;
+  static Future<bool> monitor(bool enabled) async =>
+      await _overlayChannel.invokeMethod<bool>('watchClipboard', enabled) ??
+      false;
+  static Future<Object?> readClip() =>
+      _overlayChannel.invokeMethod<Object>('readClip');
+  static Future<bool> copyImage(Uint8List dib) async =>
+      await _overlayChannel.invokeMethod<bool>('copyImage', dib) ?? false;
+
+  static Future<void> volume({required bool up}) async {
+    try {
+      await _overlayChannel.invokeMethod<void>(up ? 'volumeUp' : 'volumeDown');
+    } on PlatformException {
+      debugPrint('Volume control unavailable');
+    }
+  }
+
+  static Future<void> timerSound() async {
+    if (defaultTargetPlatform != TargetPlatform.windows) return;
+    try {
+      await _overlayChannel.invokeMethod<void>('timerSound');
+    } on PlatformException {
+      debugPrint('Timer sound unavailable');
+    }
+  }
+
+  static Future<void> editText() async {
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      try {
+        await _overlayChannel.invokeMethod<void>('editText');
+      } on PlatformException {
+        debugPrint('Unable to activate editor');
+      }
+    }
+  }
+
+  static Future<bool> dragCopy(String path) async {
+    try {
+      return await _overlayChannel.invokeMethod<bool>('dragCopy', path) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Size _currentSize = NotchDimensions.richIdleSize;
 
   /// Window moves are serialised so rapid transitions can't interleave.
@@ -19,6 +67,12 @@ class WindowService with WindowListener implements ScreenListener {
   Timer? _screenDebounce;
 
   Future<void> initialize() async {
+    _overlayChannel.setMethodCallHandler((call) async {
+      if (call.method == 'clipboardChanged') onClipboardChange?.call();
+      if (call.method == 'filesDropped') {
+        onDrop?.call((call.arguments as List).cast<String>());
+      }
+    });
     await windowManager.ensureInitialized();
     windowManager.addListener(this);
     ScreenRetriever.instance.addListener(this);
@@ -42,19 +96,20 @@ class WindowService with WindowListener implements ScreenListener {
     // through the tray menu (which calls windowManager.destroy()).
     await windowManager.setPreventClose(true);
 
-    await windowManager.waitUntilReadyToShow(windowOptions, () async {
-      await windowManager.setAsFrameless();
-      await windowManager.setHasShadow(false);
-      await windowManager.setBackgroundColor(Colors.transparent);
-      await windowManager.setAlwaysOnTop(true);
-      await windowManager.setSkipTaskbar(true);
-      await windowManager.setTitle(kAppName);
-
-      await repositionToTopCenter(initialSize);
-
-      // No focus(): the notch must not take keyboard focus from other apps.
-      await windowManager.show();
-    });
+    // The plugin's optional callback is void and cannot await async setup.
+    await windowManager.waitUntilReadyToShow(windowOptions);
+    await windowManager.setAsFrameless();
+    await windowManager.setHasShadow(false);
+    await windowManager.setBackgroundColor(Colors.transparent);
+    await windowManager.setAlwaysOnTop(true);
+    await windowManager.setSkipTaskbar(true);
+    await windowManager.setTitle(kAppName);
+    await repositionToTopCenter(initialSize);
+    await windowManager.show(inactive: true);
+    // Windows may honor the launcher's hidden startup flag on the first show.
+    if (!await windowManager.isVisible()) {
+      await windowManager.show(inactive: true);
+    }
   }
 
   /// Positions the window at the top-center of the primary display.
@@ -89,7 +144,7 @@ class WindowService with WindowListener implements ScreenListener {
   bool _isFloatingLyrics = false;
   bool get isFloatingLyrics => _isFloatingLyrics;
 
-  ValueChanged<Offset>? onFloatingPositionChanged;
+  VoidCallback? onOverlayDisplayChange;
 
   /// Configures selective hit-testing in native C++ window proc.
   Future<void> updateOverlayHitTest({
@@ -167,11 +222,7 @@ class WindowService with WindowListener implements ScreenListener {
     _isFloatingLyrics = true;
     return _enqueue(() async {
       try {
-        final display = await ScreenRetriever.instance.getPrimaryDisplay();
-        // Cover primary display (subtracting 1 px height avoids Windows shell fullscreen heuristics)
-        await windowManager.setBounds(
-          Rect.fromLTWH(0, 0, display.size.width, display.size.height - 1),
-        );
+        await _place(null);
         await updateOverlayHitTest(
           enabled: true,
           isLocked: isLocked,
@@ -218,10 +269,7 @@ class WindowService with WindowListener implements ScreenListener {
     _isModal = true;
     return _enqueue(() async {
       try {
-        final display = await ScreenRetriever.instance.getPrimaryDisplay();
-        await windowManager.setBounds(
-          Rect.fromLTWH(0, 0, display.size.width, display.size.height - 1),
-        );
+        await _place(null);
         await updateOverlayHitTest(
           enabled: true,
           isLocked: isLyricsLocked,
@@ -260,10 +308,7 @@ class WindowService with WindowListener implements ScreenListener {
     _isModal = true;
     return _enqueue(() async {
       try {
-        final display = await ScreenRetriever.instance.getPrimaryDisplay();
-        await windowManager.setBounds(
-          Rect.fromLTWH(0, 0, display.size.width, display.size.height - 1),
-        );
+        await _place(null);
       } catch (e) {
         debugPrint('Error entering modal mode: $e');
       }
@@ -273,20 +318,29 @@ class WindowService with WindowListener implements ScreenListener {
   /// Legacy modal helper.
   Future<void> exitModalMode(Size size) => exitSettingsMode(size);
 
+  String targetDisplay = 'primary';
+
+  Future<Display> currentDisplay() async {
+    if (targetDisplay != 'primary') {
+      final all = await ScreenRetriever.instance.getAllDisplays();
+      for (final display in all) {
+        if (monitorKey(display) == targetDisplay) return display;
+      }
+    }
+    return ScreenRetriever.instance.getPrimaryDisplay();
+  }
+
+  Future<void> _place(Size? size) async {
+    final display = await currentDisplay();
+    final ratio =
+        WidgetsBinding.instance.platformDispatcher.views.first.devicePixelRatio;
+    await windowManager.setBounds(displayBounds(display, size, ratio));
+  }
+
   Future<void> _apply(Size size) async {
     if (_isFloatingLyrics || _isModal) return;
     try {
-      final display = await ScreenRetriever.instance.getPrimaryDisplay();
-
-      // The primary display's origin is (0, 0). Use the full display width
-      // and the physical top edge (not the work area), so the notch stays
-      // flush with the top and centered regardless of where the taskbar is.
-      final targetX = (display.size.width - size.width) / 2.0;
-      const targetY = 0.0;
-
-      await windowManager.setBounds(
-        Rect.fromLTWH(targetX, targetY, size.width, size.height),
-      );
+      await _place(size);
     } catch (e) {
       debugPrint('Error repositioning $kAppName: $e');
     }
@@ -298,26 +352,16 @@ class WindowService with WindowListener implements ScreenListener {
   }
 
   @override
-  void onWindowMoved() async {
-    if (_isFloatingLyrics) {
-      try {
-        final pos = await windowManager.getPosition();
-        onFloatingPositionChanged?.call(pos);
-      } catch (_) {}
-    }
-  }
-
-  @override
   void onScreenEvent(String eventType) {
-    if (_isFloatingLyrics || _isModal) {
-      // While in floating lyrics or modal dialog mode, do not forcibly reposition.
-      return;
-    }
     // Resolution, DPI or monitor layout changed. Debounce: Windows can fire
     // several events in a row while the layout settles.
     _screenDebounce?.cancel();
     _screenDebounce = Timer(const Duration(milliseconds: 300), () {
-      repositionToTopCenter(_currentSize);
+      if (_isFloatingLyrics || _isModal) {
+        onOverlayDisplayChange?.call();
+      } else {
+        repositionToTopCenter(_currentSize);
+      }
     });
   }
 }

@@ -85,7 +85,10 @@ class TrayService with TrayListener {
   }
 
   /// Quits the entire application cleanly.
+  Future<void> Function()? beforeQuit;
+
   Future<void> quitApp() async {
+    await beforeQuit?.call();
     try {
       await trayManager.destroy();
     } catch (e) {

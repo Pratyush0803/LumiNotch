@@ -7,7 +7,8 @@ import '../../../core/constants/app_constants.dart';
 /// Service that fetches official album/track artwork online when the native
 /// media session provides no thumbnail or only a generic browser icon.
 class ArtworkFallbackService {
-  ArtworkFallbackService({http.Client? client}) : _client = client ?? http.Client();
+  ArtworkFallbackService({http.Client? client})
+      : _client = client ?? http.Client();
 
   static final ArtworkFallbackService instance = ArtworkFallbackService();
 
@@ -22,9 +23,8 @@ class ArtworkFallbackService {
   final Set<String> _pending = {};
 
   static String _cacheKey(String artist, String title) {
-    final a = artist.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    final t = title.trim().toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '');
-    return '$a|$t';
+    return jsonEncode(
+        [artist.trim().toLowerCase(), title.trim().toLowerCase()]);
   }
 
   /// Attempts to fetch high-resolution album artwork for [track] and [artist].
@@ -71,17 +71,28 @@ class ArtworkFallbackService {
       // Request 600x600 high-res image instead of 100x100
       final highResUrl = rawArtworkUrl.replaceAll('100x100bb', '600x600bb');
 
-      var imgRes = await _client.get(Uri.parse(highResUrl), headers: _headers).timeout(_timeout);
+      var imgRes = await _client
+          .get(Uri.parse(highResUrl), headers: _headers)
+          .timeout(_timeout);
       if (imgRes.statusCode != 200 && rawArtworkUrl != highResUrl) {
-        imgRes = await _client.get(Uri.parse(rawArtworkUrl), headers: _headers).timeout(_timeout);
+        imgRes = await _client
+            .get(Uri.parse(rawArtworkUrl), headers: _headers)
+            .timeout(_timeout);
       }
 
       if (imgRes.statusCode == 200 && imgRes.bodyBytes.isNotEmpty) {
+        if (imgRes.bodyBytes.length > 2 * 1024 * 1024) return null;
+        while (_cache.length >= 32 ||
+            _cache.values.fold<int>(0, (sum, v) => sum + v.length) +
+                    imgRes.bodyBytes.length >
+                8 * 1024 * 1024) {
+          _cache.remove(_cache.keys.first);
+        }
         _cache[key] = imgRes.bodyBytes;
         return imgRes.bodyBytes;
       }
     } catch (e) {
-      debugPrint('[ArtworkFallbackService] Failed to fetch online artwork: $e');
+      debugPrint('[ArtworkFallbackService] Lookup failed: ${e.runtimeType}');
     } finally {
       _pending.remove(key);
     }

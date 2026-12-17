@@ -76,7 +76,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
                   fontStyle: FontStyle.italic,
                 ),
               ),
-              if (media.hasMedia && media.title.isNotEmpty) ...[
+              if (media.hasMedia && media.title.isNotEmpty && ref.watch(settingsProvider.select((s)=>s.onlineLookup))) ...[
                 const SizedBox(height: 8),
                 GestureDetector(
                   onTap: () {

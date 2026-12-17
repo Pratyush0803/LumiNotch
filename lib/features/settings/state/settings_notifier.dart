@@ -10,7 +10,7 @@ import '../../../core/constants/app_constants.dart';
 import '../domain/app_settings.dart';
 
 class SettingsNotifier extends StateNotifier<AppSettings> {
-  SettingsNotifier() : super(const AppSettings()) {
+  SettingsNotifier() : super(const AppSettings(onlineLookup: false)) {
     _load();
   }
 
@@ -61,7 +61,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           ClosedSlotType.clockDate,
         ),
         batteryShowPercentage:
-        prefs.getBool('setting_battery_show_percent') ?? true,
+            prefs.getBool('setting_battery_show_percent') ?? true,
         clockFormat: ClockFormat.fromString(
           prefs.getString('setting_clock_format'),
           ClockFormat.h12,
@@ -70,8 +70,7 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
           prefs.getString('setting_date_mode'),
           DateMode.day,
         ),
-        clockShowSeconds:
-        prefs.getBool('setting_clock_show_seconds') ?? false,
+        clockShowSeconds: prefs.getBool('setting_clock_show_seconds') ?? false,
         notchScale: prefs.getInt('setting_notch_scale') ?? 100,
         targetDisplay: prefs.getString('setting_target_display') ?? 'primary',
         weatherEnabled: prefs.getBool('setting_weather_enabled') ?? false,
@@ -79,6 +78,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         weatherLat: prefs.getDouble('setting_weather_lat') ?? 0.0,
         weatherLon: prefs.getDouble('setting_weather_lon') ?? 0.0,
         weatherUnit: prefs.getString('setting_weather_unit') ?? 'celsius',
+        reduceMotion: prefs.getBool('setting_reduceMotion') ?? false,
+        expireShelf: prefs.getBool('setting_expireShelf') ?? false,
+        timerSound: prefs.getBool('setting_timerSound') ?? false,
+        clipLimit: prefs.getInt('setting_clipLimit') ?? 20,
+        showTimer: prefs.getBool('setting_showTimer') ?? true,
+        onlineLookup: prefs.getBool('setting_onlineLookup') ?? true,
         showAudioDevice: prefs.getBool('setting_show_audio_device') ?? true,
         visualizerStyle: VisualizerStyle.fromString(
           prefs.getString('setting_visualizer_style'),
@@ -105,13 +110,16 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   void _scheduleSave() {
     _saveTimer?.cancel();
-    _saveTimer = Timer(_saveDelay, () {
-      _saveChain = _saveChain.then((_) => _persist());
-    });
+    _saveTimer = Timer(_saveDelay, flush);
   }
 
-  Future<void> _persist() async {
-    final current = state;
+  Future<void> flush() {
+    _saveTimer?.cancel();
+    final snapshot = state;
+    return _saveChain = _saveChain.then((_) => _persist(snapshot));
+  }
+
+  Future<void> _persist(AppSettings current) async {
     final previous = _persisted;
     if (current == previous) return;
 
@@ -128,13 +136,16 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
         await prefs.setBool('setting_hover', current.triggerOnHover);
       }
       if (current.doubleTapToHide != previous.doubleTapToHide) {
-        await prefs.setBool('setting_double_tap_to_hide', current.doubleTapToHide);
+        await prefs.setBool(
+            'setting_double_tap_to_hide', current.doubleTapToHide);
       }
       if (current.hideInFullscreen != previous.hideInFullscreen) {
-        await prefs.setBool('setting_hide_in_fullscreen', current.hideInFullscreen);
+        await prefs.setBool(
+            'setting_hide_in_fullscreen', current.hideInFullscreen);
       }
       if (current.autoCollapseDelayMs != previous.autoCollapseDelayMs) {
-        await prefs.setInt('setting_collapse_delay', current.autoCollapseDelayMs);
+        await prefs.setInt(
+            'setting_collapse_delay', current.autoCollapseDelayMs);
       }
       if (current.lyricsOffsetMs != previous.lyricsOffsetMs) {
         await prefs.setInt('setting_lyrics_offset', current.lyricsOffsetMs);
@@ -187,6 +198,24 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
       if (current.weatherUnit != previous.weatherUnit) {
         await prefs.setString('setting_weather_unit', current.weatherUnit);
       }
+      if (current.reduceMotion != previous.reduceMotion) {
+        await prefs.setBool('setting_reduceMotion', current.reduceMotion);
+      }
+      if (current.expireShelf != previous.expireShelf) {
+        await prefs.setBool('setting_expireShelf', current.expireShelf);
+      }
+      if (current.timerSound != previous.timerSound) {
+        await prefs.setBool('setting_timerSound', current.timerSound);
+      }
+      if (current.clipLimit != previous.clipLimit) {
+        await prefs.setInt('setting_clipLimit', current.clipLimit);
+      }
+      if (current.showTimer != previous.showTimer) {
+        await prefs.setBool('setting_showTimer', current.showTimer);
+      }
+      if (current.onlineLookup != previous.onlineLookup) {
+        await prefs.setBool('setting_onlineLookup', current.onlineLookup);
+      }
       if (current.showAudioDevice != previous.showAudioDevice) {
         await prefs.setBool(
           'setting_show_audio_device',
@@ -233,12 +262,12 @@ class SettingsNotifier extends StateNotifier<AppSettings> {
 
   @override
   void dispose() {
-    _saveTimer?.cancel();
+    flush();
     super.dispose();
   }
 }
 
 final settingsProvider =
-StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
+    StateNotifierProvider<SettingsNotifier, AppSettings>((ref) {
   return SettingsNotifier();
 });

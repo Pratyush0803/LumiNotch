@@ -33,7 +33,8 @@ class WindowsMediaService implements MediaService {
   DateTime _baseTime = DateTime.now();
   bool _disposed = false;
 
-  WindowsMediaService() {
+  final bool online;
+  WindowsMediaService({required this.online}) {
     _init();
   }
 
@@ -176,7 +177,7 @@ class WindowsMediaService implements MediaService {
     if (needsPalette && bytes != null) {
       _extractPalette(hash, bytes);
     }
-    if (hasMedia && title.isNotEmpty && (bytes == null || isBrowser || bytes.length <= 4096)) {
+    if (online && hasMedia && title.isNotEmpty && (bytes == null || isBrowser || bytes.length <= 4096)) {
       _triggerArtworkFallback(title, artist);
     }
   }
@@ -196,7 +197,7 @@ class WindowsMediaService implements MediaService {
       artist: artist,
     );
     if (onlineBytes != null && onlineBytes.isNotEmpty && !_disposed) {
-      if (_state.title == title) {
+      if (_state.title == title && _state.artist == artist) {
         final newHash = onlineBytes.length ^ onlineBytes[0];
         _customArtworkBytes = onlineBytes;
         _customArtworkTrack = trackKey;

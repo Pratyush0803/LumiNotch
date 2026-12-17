@@ -56,6 +56,10 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
 
 ---
 
+## Desktop companion
+
+Click the notch for music, lyrics, focus timers, a session task list, a Windows file shelf, saved clipboard text and live system usage. [Read the controls, privacy details and platform limits](docs/companion.md). The screenshots above show the earlier media interface.
+
 ## ✨ Features
 
 - **Dynamic Notch Morphing**: Uses spring curves and smooth Bézier fillets with top wings to fluidly transition between:
@@ -86,7 +90,7 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
   - One-click installer extraction and automatic app restart.
   - Built-in simulation toggle ("Demo Mode") for testing all update UI states without an active release.
 - **Personalization & Accessibility**:
-  - Scalable dimensions: Scale the notch from 60% to 120% to fit any resolution or display scaling.
+  - Scalable dimensions: Scale the notch from 50% to 160% to fit any resolution or display scaling.
   - Customizable slots: Battery HUD (with optional percentage), 12h/24h Clock, Date, or Visualizer.
   - Dynamic accents: Adaptive album artwork color sampling or vibrant preset themes (Coral, Emerald, Blue, Purple).
   - Launch at startup integration with Windows Registry.
@@ -101,7 +105,7 @@ Switch to the Lyrics tab for real-time karaoke-style synchronized LRCLIB lyrics 
 3. Extract the archive or run the setup installer.
 4. Run `LumiNotch.exe`.
 
-> **Tip**: Right-click the system tray icon or double-click the notch to open **Settings**, then enable **"Launch at login"** to have LumiNotch start automatically when you sign in.
+> **Tip**: Left-click the tray icon or right-click the notch to open **Settings**, then enable **"Launch at login"** to have LumiNotch start automatically when you sign in.
 
 ---
 
